@@ -36,6 +36,12 @@ class CommunityApiTests(unittest.TestCase):
   who,op,data=self.store.calls[-1];self.assertEqual(who['subject'],'trader:'+self.tid);self.assertFalse(who['staff']);self.assertFalse(who['manage'])
  def test_unauthenticated_and_inactive(self):
   self.tid='';self.assertEqual(self.c.get('/community/bootstrap').status_code,401);self.tid='real';self.store.inactive=True;self.assertEqual(self.c.get('/community/bootstrap').status_code,401)
+ def test_forward_uses_authenticated_actor_and_requires_write_access(self):
+  packet={'action':'forward','message_id':42,'room_id':'room','nonce':'fixed','author':'staff:forged'}
+  self.assertEqual(self.c.post('/community/action',json=packet).status_code,200)
+  actor,op,data=self.store.calls[-1];self.assertEqual(op,'forward');self.assertEqual(actor['subject'],'trader:'+self.tid);self.assertFalse(actor['staff'])
+  self.staff={'id':'viewer','name':'Viewer','role':'staff','permissions':{'community':'view'}}
+  self.assertEqual(self.c.post('/community/action',json=packet).status_code,403)
  def test_staff_levels(self):
   self.staff={'id':'1','name':'Staff','role':'staff','permissions':{}}
   self.assertEqual(self.c.get('/community/bootstrap').status_code,403)

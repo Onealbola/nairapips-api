@@ -3,7 +3,7 @@ language plpgsql set search_path='' as $$
 declare
  sub text:=p_actor->>'subject'; staff boolean:=coalesce((p_actor->>'staff')::boolean,false);
  writable boolean:=coalesce((p_actor->>'write')::boolean,false); manager boolean:=coalesce((p_actor->>'manage')::boolean,false);
- member public.np_chat_members; room public.np_chat_rooms; msg public.np_chat_messages; f public.np_chat_files;
+ member public.np_chat_members; room public.np_chat_rooms; source_room public.np_chat_rooms; forward_msg public.np_chat_messages; msg public.np_chat_messages; f public.np_chat_files;
  rid uuid; mid bigint; target text; result jsonb; body text; files jsonb:='[]'; fid text; emo text; q text;
  before_id bigint; count_files integer; minutes integer;
 begin
@@ -72,6 +72,16 @@ begin
   return jsonb_build_object('updated',true);
  end if;
  if p_op='blocks' then return (select coalesce(jsonb_agg(jsonb_build_object('subject',b.target,'name',m.display_name)),'[]') from public.np_chat_blocks b join public.np_chat_members m on m.subject=b.target where b.subject=sub);end if;
+ if p_op='forward' then
+  select * into forward_msg from public.np_chat_messages where id=(p_data->>'message_id')::bigint for share;
+  if not found or forward_msg.deleted or exists(select 1 from public.np_chat_blocks b where b.subject=sub and b.target=forward_msg.author) then raise exception 'This message cannot be forwarded';end if;
+  select * into source_room from public.np_chat_rooms where id=forward_msg.room_id;
+  if source_room.kind='support' and (not staff and source_room.owner_subject is distinct from sub) then raise exception 'This conversation is private or unavailable';end if;
+  if source_room.kind='support' and source_room.id is distinct from (p_data->>'room_id')::uuid then raise exception 'Private support messages must stay in their private conversation';end if;
+  -- Content and attachment IDs always come from the authorised original, never the caller.
+  p_data:=jsonb_build_object('room_id',p_data->>'room_id','nonce',p_data->>'nonce','body',forward_msg.body,
+   'files',(select coalesce(jsonb_agg(v->>'id'),'[]') from jsonb_array_elements(forward_msg.attachments) v));
+ end if;
  if p_data ? 'message_id' then
   mid:=(p_data->>'message_id')::bigint;select * into msg from public.np_chat_messages where id=mid;
   if not found then raise exception 'Message not found';end if;rid:=msg.room_id;
@@ -84,7 +94,7 @@ begin
  if p_op='file' then
   if f.message_id is null and f.owner_subject<>sub then raise exception 'Attachment not available';end if;
   if f.message_id is not null and (not exists(select 1 from public.np_chat_messages where id=f.message_id and not deleted) or exists(select 1 from public.np_chat_blocks where subject=sub and np_chat_blocks.target=f.owner_subject)) then raise exception 'Attachment no longer available';end if;
-  return to_jsonb(f);
+  return to_jsonb(f)||jsonb_build_object('path',coalesce((select root.path from public.np_chat_files root where root.id=f.source_file_id),f.path));
  end if;
  if p_op='history' then
   before_id:=coalesce((p_data->>'before')::bigint,9223372036854775807);q:=left(trim(coalesce(p_data->>'search','')),80);
@@ -155,7 +165,7 @@ begin
   if length(body) not between 1 and 4000 then raise exception 'Use 1–4000 characters';end if;
   update public.np_chat_messages set body=trim(coalesce(p_data->>'body','')),edited_at=now() where id=mid;return jsonb_build_object('updated',true);
  end if;
- if p_op='send' then
+ if p_op in ('send','forward') then
   select * into msg from public.np_chat_messages where author=sub and nonce=(p_data->>'nonce')::uuid;
   if found then return to_jsonb(msg);end if;
   body:=trim(coalesce(p_data->>'body',''));
@@ -165,14 +175,23 @@ begin
   if not staff and exists(select 1 from public.np_chat_messages where author=sub and room_id=rid and created_at>now()-make_interval(secs=>room.slow_seconds)) then raise exception 'Slow mode is active. Please wait before posting again.';end if;
   if (p_data->>'reply_id') is not null and not exists(select 1 from public.np_chat_messages where id=(p_data->>'reply_id')::bigint and room_id=rid and not deleted) then raise exception 'Reply to a message in this room';end if;
   for fid in select jsonb_array_elements_text(coalesce(p_data->'files','[]')) loop
-   select * into f from public.np_chat_files where id=fid::uuid and owner_subject=sub and room_id=rid and ready and message_id is null for update;
-   if not found or files @> jsonb_build_array(jsonb_build_object('id',f.id)) then raise exception 'Choose a ready attachment uploaded to this room';end if;
+   if p_op='forward' then
+    select * into f from public.np_chat_files where id=fid::uuid and message_id=forward_msg.id and ready;
+    if not found then raise exception 'Original attachment is unavailable';end if;
+    if (select count(*) from public.np_chat_files where owner_subject=sub and created_at>now()-interval '1 day')>=20 then raise exception 'Daily attachment limit reached (20 files)';end if;
+    -- A new room-scoped file record references the immutable original object. No re-upload.
+    insert into public.np_chat_files(room_id,owner_subject,name,mime,bytes,path,ready,source_file_id)
+    values(rid,sub,f.name,f.mime,f.bytes,gen_random_uuid()::text||'.'||split_part(f.path,'.',2),true,coalesce(f.source_file_id,f.id)) returning * into f;
+   else
+    select * into f from public.np_chat_files where id=fid::uuid and owner_subject=sub and room_id=rid and ready and message_id is null for update;
+    if not found or files @> jsonb_build_array(jsonb_build_object('id',f.id)) then raise exception 'Choose a ready attachment uploaded to this room';end if;
+   end if;
    files:=files||jsonb_build_array(jsonb_build_object('id',f.id,'name',f.name,'mime',f.mime,'bytes',f.bytes));
   end loop;
   if body='' and jsonb_array_length(files)=0 then raise exception 'Write a message or attach a file';end if;
   if jsonb_array_length(files)>0 and not room.attachments_enabled then raise exception 'Attachments are disabled in this room';end if;
-  insert into public.np_chat_messages(room_id,author,author_name,staff_badge,body,nonce,reply_id,attachments)
-  values(rid,sub,member.display_name,staff,body,(p_data->>'nonce')::uuid,(p_data->>'reply_id')::bigint,files) returning * into msg;
+  insert into public.np_chat_messages(room_id,author,author_name,staff_badge,body,nonce,reply_id,attachments,forwarded)
+  values(rid,sub,member.display_name,staff,body,(p_data->>'nonce')::uuid,(p_data->>'reply_id')::bigint,files,p_op='forward') returning * into msg;
   update public.np_chat_files set message_id=msg.id where id in (select (v->>'id')::uuid from jsonb_array_elements(files) v);
   update public.np_chat_members set last_sent=now() where subject=sub;
   delete from public.np_chat_typing where room_id=rid and subject=sub;

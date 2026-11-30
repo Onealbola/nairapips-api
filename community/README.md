@@ -136,3 +136,16 @@ reply preview and cancel control above the composer. Photo-only replies use the
 attachment name in that preview. Tapping a posted quote highlights its original
 message when it is present in the loaded history. Posting permissions and the
 existing server-validated reply ID remain authoritative.
+
+Forwarding: choose Forward below a message or in its menu, pick one writable
+conversation, and confirm. The server copies the authorised original text and
+attachments, labels the new message Forwarded, and uses the sender's own verified
+identity. Private support messages cannot leave their original private room.
+Deleted/blocked sources, inaccessible destinations, mutes, read-only staff,
+locks, announcement permissions, slow mode and normal rate/file limits apply.
+A fixed nonce makes retries idempotent. Forwarded files receive new room-scoped
+records referring to the immutable original object through source_file_id; they
+are not uploaded again. Storage cleanup must retain a root object while forwarded
+references exist. Existing private file checks still apply in the destination.
+`forwarding.sql` is the installed incremental update; `forwarding-tests.sql` and
+`forwarding-privacy-tests.sql` use new fixtures inside rolled-back transactions.

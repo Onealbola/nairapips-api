@@ -134,7 +134,7 @@ def install(app,ns,store=None):
  @endpoint
  def action(who):
   data=body();op=data.pop('action',None)
-  allowed={'accept_rules','heartbeat','open_support','send','read','typing','react','report','remove','edit','pin','room_settings','moderate','reports','audit','resolve_report','block','blocks'}
+  allowed={'accept_rules','heartbeat','open_support','send','forward','read','typing','react','report','remove','edit','pin','room_settings','moderate','reports','audit','resolve_report','block','blocks'}
   if op not in allowed:raise ChatError('Choose a supported community action')
   # Independent of the generic staff gate: view-only users cannot mutate messages.
   if who['staff'] and not who['write'] and op not in {'heartbeat','read','reports','audit','blocks'}:raise ChatError('Community edit permission is required',403)
