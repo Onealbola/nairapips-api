@@ -46,8 +46,8 @@ class AdmissionTests(unittest.TestCase):
                 self.assertEqual(list(middleware({'PATH_INFO':path,'REQUEST_METHOD':'POST'},lambda *a:None)),[b'ok'])
             self.assertNotIn('/approve_challenge_purchase',calls)
         finally:release.set();first.join(3)
-    def test_shared_reads_use_six_slots_while_approval_bootstrap_and_login_remain_available(self):
-        release=threading.Event();started=[threading.Event() for _ in range(6)]
+    def test_shared_reads_use_five_slots_while_approval_bootstrap_and_login_remain_available(self):
+        release=threading.Event();started=[threading.Event() for _ in range(5)]
         def handler(env,start):
             if env.get('index') is not None:
                 started[env['index']].set();release.wait(3)
@@ -57,15 +57,15 @@ class AdmissionTests(unittest.TestCase):
         tree=ast.parse((Path(__file__).resolve().parents[1]/'app.py').read_bytes())
         production=next(n for n in ast.walk(tree) if isinstance(n,ast.Call) and isinstance(n.func,ast.Name) and n.func.id=='_NPAdmissionV220')
         reserved=ast.literal_eval(next(k.value for k in production.keywords if k.arg=='reserved_paths'))
-        app=RequestAdmissionMiddleware(handler,8,reserved_paths=reserved)
-        threads=[threading.Thread(target=lambda i=i:list(app({'PATH_INFO':'/trader_current_account/example','index':i},lambda *a:None))) for i in range(6)]
+        app=RequestAdmissionMiddleware(handler,8,reserved_paths=reserved,community_capacity=ast.literal_eval(next(k.value for k in production.keywords if k.arg=='community_capacity')))
+        threads=[threading.Thread(target=lambda i=i:list(app({'PATH_INFO':'/trader_current_account/example','index':i},lambda *a:None))) for i in range(5)]
         try:
             for thread,event in zip(threads,started):
                 thread.start();self.assertTrue(event.wait(1))
-            self.assertEqual(app.capacity_snapshot()['ordinary_slots'],6)
+            self.assertEqual(app.capacity_snapshot()['ordinary_slots'],5)
             blocked=b''.join(app({'PATH_INFO':'/admin/finance_source'},lambda *a:None))
             self.assertFalse(json.loads(blocked)['operation_started'])
-            for path in ('/admin_bootstrap','/approve_challenge_purchase','/staff_login','/healthz/http'):
+            for path in ('/admin_bootstrap','/approve_challenge_purchase','/staff_login','/healthz/http','/community/history'):
                 self.assertEqual(list(app({'PATH_INFO':path},lambda *a:None)),[b'ok'])
         finally:
             release.set()
@@ -160,3 +160,31 @@ class ResponseWriteTests(unittest.TestCase):
         self.assertEqual(b''.join(parts),payload)
         self.assertTrue(all(len(part)<=65536 for part in parts))
         self.assertEqual(timeouts,[15]);self.assertEqual(app.capacity_snapshot()['active_lanes'],{})
+
+class CommunityCapacityTests(unittest.TestCase):
+    def test_chat_budget_is_bounded_and_does_not_consume_business_or_login_lanes(self):
+        app=RequestAdmissionMiddleware(lambda *a:[b'ok'],8,reserved_paths=('/admin_bootstrap','/approve_challenge_purchase'),community_capacity=1)
+        snapshot=app.capacity_snapshot()
+        self.assertEqual(snapshot['ordinary_slots']+snapshot['community_slots']+len(snapshot['reserved_paths']),8)
+        self.assertTrue(app.community_slots.acquire(False))
+        try:
+            blocked=json.loads(b''.join(app({'PATH_INFO':'/community/action','REQUEST_METHOD':'POST'},lambda *a:None)))
+            self.assertFalse(blocked['operation_started'])
+            for path in ('/staff_login','/healthz/http','/admin_bootstrap','/approve_challenge_purchase','/trader_accounts','/community/upload'):
+                self.assertEqual(list(app({'PATH_INFO':path},lambda *a:None)),[b'ok'])
+        finally:app.community_slots.release()
+        self.assertEqual(list(app({'PATH_INFO':'/community/action'},lambda *a:None)),[b'ok'])
+    def test_small_worker_keeps_one_ordinary_slot(self):
+        app=RequestAdmissionMiddleware(lambda *a:[b'ok'],1,community_capacity=1)
+        self.assertEqual(app.capacity_snapshot()['ordinary_slots'],1)
+        self.assertEqual(app.capacity_snapshot()['community_slots'],0)
+    def test_only_static_chat_assets_bypass_busy_database_capacity(self):
+        app=RequestAdmissionMiddleware(lambda *a:[b'ok'],1)
+        self.assertTrue(app.slots.acquire(False))
+        try:
+            for path in ('/public/community-workspace.js','/public/community-client.js'):
+                self.assertEqual(list(app({'PATH_INFO':path,'REQUEST_METHOD':'GET'},lambda *a:None)),[b'ok'])
+                blocked=json.loads(b''.join(app({'PATH_INFO':path,'REQUEST_METHOD':'POST'},lambda *a:None)))
+                self.assertFalse(blocked['operation_started'])
+            self.assertFalse(json.loads(b''.join(app({'PATH_INFO':'/public/market-strip','REQUEST_METHOD':'GET'},lambda *a:None)))['operation_started'])
+        finally:app.slots.release()

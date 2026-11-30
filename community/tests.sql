@@ -5,9 +5,19 @@ declare
  b jsonb:='{"subject":"trader:community-fixture-b","name":"Fixture B","staff":false,"write":true,"manage":false}';
  admin jsonb:='{"subject":"staff:community-fixture-owner","name":"Fixture Owner","staff":true,"write":true,"manage":true}';
  viewer jsonb:='{"subject":"staff:community-fixture-view","name":"Fixture Viewer","staff":true,"write":false,"manage":false}';
- r uuid; private_r uuid; msg jsonb; reply jsonb; out jsonb; nonce uuid:=gen_random_uuid(); failed boolean; f_id uuid;
+ r uuid; private_r uuid; msg jsonb; reply jsonb; out jsonb; nonce uuid:=gen_random_uuid(); failed boolean; f_id uuid; registered_id uuid; original_status text; registered_name text;
 begin
- select id into r from public.np_chat_rooms where slug='lounge';
+ insert into public.np_chat_rooms(slug,name,description,kind) values('community-validation-room','Validation room','Rolled back fixture','public') returning id into r;
+ failed:=false;begin perform public.np_chat_command(viewer,'members');exception when raise_exception then failed:=true;end;if not failed then raise exception 'MEMBER DIRECTORY PRIVILEGE ESCALATION';end if;
+ select t.id,t.status,t.name into registered_id,original_status,registered_name from public.traders t where t.name is not null and length(trim(t.name))>0 and not exists(select 1 from public.np_chat_members m where m.subject='trader:'||t.id::text) limit 1;
+ if registered_id is not null then
+  perform public.np_chat_command(admin,'moderate',jsonb_build_object('target','trader:'||registered_id::text,'moderation_action','suspend','reason','Transactional pre-join test'));
+  out:=public.np_chat_command(admin,'members',jsonb_build_object('search',registered_name,'status','suspended'));
+  if not exists(select 1 from jsonb_array_elements(out) x where x->>'subject'='trader:'||registered_id::text and x->>'community_status'='suspended') then raise exception 'PREJOIN DIRECTORY FAILED';end if;
+  failed:=false;begin perform public.np_chat_command(jsonb_build_object('subject','trader:'||registered_id::text,'name',registered_name,'staff',false,'write',true,'manage',false),'bootstrap');exception when raise_exception then failed:=true;end;if not failed then raise exception 'PREJOIN SUSPENSION FAILED';end if;
+  if (select status from public.traders where id=registered_id) is distinct from original_status then raise exception 'BUSINESS STATUS CHANGED';end if;
+  perform public.np_chat_command(admin,'moderate',jsonb_build_object('target','trader:'||registered_id::text,'moderation_action','restore','reason','Restore transactional fixture'));
+ end if;
  perform public.np_chat_command(a,'bootstrap');perform public.np_chat_command(b,'bootstrap');
  failed:=false;begin perform public.np_chat_command(a,'send',jsonb_build_object('room_id',r,'nonce',nonce,'body','must require rules'));exception when raise_exception then failed:=true;end;if not failed then raise exception 'RULES GATE FAILED';end if;
  perform public.np_chat_command(a,'accept_rules');perform public.np_chat_command(b,'accept_rules');perform public.np_chat_command(admin,'accept_rules');

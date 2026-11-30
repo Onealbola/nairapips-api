@@ -2,8 +2,8 @@
 from pathlib import Path
 import re,subprocess,sys
 ROOT=Path(__file__).resolve().parents[1];assets=ROOT/'website-downloads'
-script=(assets/'community.js').read_text()
-block='\n<!-- NP_COMMUNITY -->\n<script>\n'+script+'\n</script>\n<!-- /NP_COMMUNITY -->\n'
+# One installation keeps future Community fixes current in existing cPanel admin.
+block='\n<!-- NP_COMMUNITY -->\n<script src="https://nairapips-api.onrender.com/public/community-workspace.js"></script>\n<!-- /NP_COMMUNITY -->\n'
 for name in ['admin_clean.html','admin_clean_cpanel.html']:
  p=assets/name;s=p.read_text();s=re.sub(r'\n?<!-- NP_COMMUNITY -->[\s\S]*?<!-- /NP_COMMUNITY -->\n?','',s)
  if 'data-mod="community"' not in s:

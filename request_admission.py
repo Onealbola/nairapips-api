@@ -22,15 +22,17 @@ class RequestAdmissionMiddleware:
     # This small public installer performs no database work. Deliver it even
     # when ordinary business lanes are occupied, so recovery stays reachable.
     RECOVERY_DOWNLOAD_PATHS = frozenset({'/downloads/dd-timing-audit.ps1', '/downloads/dd-login-retry.ps1', '/downloads/dd-daily-history.ps1', '/downloads/dd-daily-audit.ps1', '/downloads/dd-history-session.ps1'})
+    STATIC_COMMUNITY_PATHS = frozenset({'/public/community-workspace.js','/public/community-client.js'})
     ALLOWED_ORIGINS = frozenset({'https://nairapips.com', 'https://www.nairapips.com'})
 
-    def __init__(self, application, capacity=6, reserved_paths=(), io_idle_timeout=15):
+    def __init__(self, application, capacity=6, reserved_paths=(), io_idle_timeout=15, community_capacity=0):
         self.application = application
         self.io_idle_timeout = io_idle_timeout
         self._state_lock = threading.Lock()
         self._active = {}
         self._executions = {}
         self.reserved_paths = tuple(dict.fromkeys(reserved_paths))
+        self.requested_community_capacity = max(0, int(community_capacity))
         self.configure_capacity(capacity)
         _instances.add(self)
 
@@ -40,7 +42,11 @@ class RequestAdmissionMiddleware:
         # take the bootstrap lane. No new auth authority is introduced.
         reserved = self.reserved_paths[:max(0, self.capacity - 1)]
         self.reserved_slots = {path: threading.BoundedSemaphore(1) for path in reserved}
-        self.slots = threading.BoundedSemaphore(self.capacity - len(reserved))
+        # Reserve chat within the existing budget, never at the expense of login threads.
+        self.community_capacity = min(self.requested_community_capacity, max(0, self.capacity-len(reserved)-1))
+        self.community_slots = threading.BoundedSemaphore(self.community_capacity) if self.community_capacity else None
+        self.ordinary_capacity = self.capacity-len(reserved)-self.community_capacity
+        self.slots = threading.BoundedSemaphore(self.ordinary_capacity)
 
     def capacity_snapshot(self):
         """Operational counts only; exclude URLs, identities and request bodies."""
@@ -62,7 +68,7 @@ class RequestAdmissionMiddleware:
                 frame = frame.f_back
             stuck.append({'route': route, 'seconds': round(now-started, 1), 'waiting_stack': stack})
         return {'business_slots': self.capacity,
-            'ordinary_slots': self.capacity - len(self.reserved_slots),
+            'ordinary_slots': self.ordinary_capacity, 'community_slots': self.community_capacity,
             'reserved_paths': list(self.reserved_slots), 'active_lanes': lanes,
             'long_requests': stuck,
             'active_requests': [{'route': route, 'seconds': round(now-started, 1)}
@@ -78,7 +84,8 @@ class RequestAdmissionMiddleware:
         path = str(environ.get('PATH_INFO') or '')
         method = environ.get('REQUEST_METHOD', 'GET')
         recovery_download = path in self.RECOVERY_DOWNLOAD_PATHS and method in {'GET', 'HEAD'}
-        if path in self.PRIORITY_PATHS or method == 'OPTIONS' or recovery_download:
+        static_community = path in self.STATIC_COMMUNITY_PATHS and method in {'GET','HEAD'}
+        if path in self.PRIORITY_PATHS or method == 'OPTIONS' or recovery_download or static_community:
             response = self.application(environ, start_response)
             try:
                 yield from response
@@ -89,6 +96,9 @@ class RequestAdmissionMiddleware:
             return
         slots = self.reserved_slots.get(path, self.slots)
         lane = path if path in self.reserved_slots else 'ordinary'
+        # Uploads keep ordinary capacity; a slow file must not block short chat calls.
+        if self.community_slots is not None and path.startswith('/community/') and path!='/community/upload':
+            slots, lane = self.community_slots, 'community'
         if not slots.acquire(blocking=False):
             body = json.dumps({'success': False, 'code': 'NP_REQUEST_CAPACITY_BUSY',
                 'operation_started': False,

@@ -27,6 +27,13 @@ def register_panel_delivery(app, root=None):
         response.headers['X-Robots-Tag']='noindex, nofollow'
         return response
 
+    @app.get('/public/community-workspace.js')
+    def community_workspace_script():
+        response=make_response((assets/'community.js').read_text());response.mimetype='application/javascript'
+        response.headers['Cache-Control']='no-store, max-age=0'
+        response.headers['X-Content-Type-Options']='nosniff'
+        return response
+
     @app.get('/public/community-client.js')
     def community_realtime_client():
         return send_file(assets/'community-client.js',mimetype='application/javascript',max_age=86400)

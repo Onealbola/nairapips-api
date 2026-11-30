@@ -42,6 +42,12 @@ class CommunityApiTests(unittest.TestCase):
   self.assertEqual(self.c.get('/community/bootstrap').json['data']['realtime']['key'],'')
   token='header.'+base64.urlsafe_b64encode(json.dumps({'role':'anon'}).encode()).decode().rstrip('=')+'.signature';self.assertEqual(public_key(token),token)
   secret='header.'+base64.urlsafe_b64encode(json.dumps({'role':'service_role'}).encode()).decode().rstrip('=')+'.signature';self.assertEqual(public_key(secret),'')
+ def test_member_controls_require_manage_access(self):
+  self.assertEqual(self.c.get('/community/members').status_code,403)
+  self.staff={'id':'manager','role':'staff','name':'Manager','permissions':{'community':'manage'}}
+  self.assertEqual(self.c.get('/community/members?search=Alex&status=suspended&offset=40').status_code,200)
+  self.assertEqual(self.store.calls[-1][1:],('members', {'search':'Alex','status':'suspended','offset':40}))
+  self.staff['permissions']['community']='edit';self.assertEqual(self.c.get('/community/members').status_code,403)
  def test_supported_image_reencoding(self):
   image=io.BytesIO();Image.new('RGB',(200,100),'gold').save(image,'PNG');image.seek(0)
   name,mime,data=clean_upload(FileStorage(stream=image,filename='photo.png'));self.assertEqual(mime,'image/webp');self.assertEqual(name,'photo.webp')

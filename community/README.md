@@ -18,8 +18,14 @@ All other community tables have RLS enabled and no browser grants/policies.
 `np_chat_command` is SECURITY INVOKER and executable only by `service_role`.
 It receives its actor from the server, never from a caller-supplied identity.
 SQL commands check conversation scope, visibility, member status and write/manage
-permissions. A per-process API semaphore limits chat to three concurrent requests
-so long chat connections do not consume the business API's request slots.
+permissions. Short chat calls have one protected admission slot within the existing worker
+budget (five ordinary + one chat + two reserved business slots on the current
+worker). Login/readiness threads remain reserved. Uploads use ordinary capacity
+and a separate single-upload semaphore. Live sockets do not occupy API threads.
+The browser retries at most three times only when a recognised busy response
+explicitly states `operation_started:false`; ambiguous writes are never
+automatically repeated. History errors from an older room cannot overwrite the
+current room, and an unverified history response is never labelled an empty room.
 
 Private attachments use `np-community-private`, a nonpublic bucket. An additional
 RESTRICTIVE storage policy excludes this bucket from existing permissive legacy
@@ -39,6 +45,10 @@ UTF-8 TXT and CSV. SVG, executable and HTML uploads are not accepted.
 - Owner always has management access. Staff's Community & Private Chat module:
   View reads; Edit posts and replies; Full/Manage also moderates and changes rooms.
 - Report and block/unblock; remove own messages; edit own messages for 15 minutes.
+- **Manage traders**, next to chat search, provides a searchable, status-filtered
+  directory of registered traders (40 per page), including traders who have not
+  joined or posted. Only Full/Manage staff and the owner can access it. A
+  pre-join suspension creates only the community membership restriction.
 - Managers pin/remove, warn, mute (1 minute–7 days), suspend/restore, resolve
   reports and review moderation history. Suspensions affect community only.
 - Managers lock a room, turn attachments off or set slow mode (0–300 seconds).
@@ -58,8 +68,12 @@ The only published community table is the notification-only signal table.
 
 `community.js` is appended to the existing hosted trader bundle, before
 `account-rows.js`, so existing cPanel trader pages receive it on refresh.
-`tools/build_community.py` embeds the workspace in both admin editions and calls
-the existing Market Strip/Staff/compact-admin builders. Hosted `/control-panel`
+`tools/build_community.py` installs a no-store hosted workspace script reference
+in both admin editions and calls the existing Market Strip/Staff/compact-admin
+builders. After installing this package once, future Community client fixes load
+on refresh without another Community ZIP upload. Other admin modules retain
+their existing delivery mechanism. The two static Community scripts remain
+readable even when database request capacity is occupied. Hosted `/control-panel`
 is current immediately; existing cPanel admin requires `/downloads/community-admin.zip`
 extracted inside `public_html/admin`.
 

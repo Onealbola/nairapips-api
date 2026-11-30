@@ -108,6 +108,22 @@ begin
   insert into public.np_chat_rooms(slug,name,description,kind,owner_subject) values('support-'||replace(sub,':','-'),'Private Support','Only you and authorised NairaPips staff can read this conversation.','support',sub) on conflict(owner_subject) where kind='support' do nothing;
   return (select to_jsonb(r) from public.np_chat_rooms r where owner_subject=sub and kind='support');
  end if;
+ if p_op='members' then
+  if not manager then raise exception 'Community management permission is required';end if;
+  q:=left(trim(coalesce(p_data->>'search','')),80);
+  if coalesce(p_data->>'status','all') not in ('all','active','muted','suspended','not_joined') then raise exception 'Choose a valid member status';end if;
+  select coalesce(jsonb_agg(to_jsonb(v) order by v.display_name,v.subject),'[]') into result from (
+   select 'trader:'||t.id::text subject,coalesce(nullif(m.display_name,''),nullif(t.name,''),'Trader') display_name,
+    coalesce(m.suspended,false) suspended,m.muted_until,m.warning,m.last_seen,m.created_at,
+    case when m.suspended then 'suspended' when m.muted_until>now() then 'muted' when m.subject is null then 'not_joined' else 'active' end community_status
+   from public.traders t left join public.np_chat_members m on m.subject='trader:'||t.id::text
+   where (q='' or strpos(lower(coalesce(t.name,'')||' '||coalesce(m.display_name,'')),lower(q))>0)
+    and (coalesce(p_data->>'status','all')='all' or
+     case when m.suspended then 'suspended' when m.muted_until>now() then 'muted' when m.subject is null then 'not_joined' else 'active' end=p_data->>'status')
+   order by display_name,t.id limit 40 offset least(10000,greatest(0,coalesce((p_data->>'offset')::int,0)))
+  ) v;
+  return result;
+ end if;
  if p_op in ('reports','audit','moderate','resolve_report') then
   if not manager then raise exception 'Community management permission is required';end if;
   if p_op='audit' then return (select coalesce(jsonb_agg(to_jsonb(a) order by id desc),'[]') from (select audit.*,m.display_name target_name from public.np_chat_audit audit left join public.np_chat_members m on m.subject=audit.target order by audit.id desc limit 100) a);end if;
@@ -119,6 +135,10 @@ begin
   end if;
   target:=p_data->>'target';body:=trim(coalesce(p_data->>'reason',''));
   if length(body)<5 or length(body)>500 then raise exception 'Add a moderation reason (5–500 characters)';end if;
+  -- Moderators may restrict a registered trader before their first chat visit.
+  insert into public.np_chat_members(subject,display_name,is_staff)
+  select 'trader:'||t.id::text,coalesce(nullif(t.name,''),'Trader'),false from public.traders t where 'trader:'||t.id::text=p_data->>'target'
+  on conflict(subject) do nothing;
   if target=sub or target not like 'trader:%' or not exists(select 1 from public.np_chat_members where subject=target and not is_staff) then raise exception 'Choose a trader community member';end if;
   if p_data->>'moderation_action'='warn' then update public.np_chat_members set warning=body where subject=target;
   elsif p_data->>'moderation_action'='mute' then

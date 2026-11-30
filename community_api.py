@@ -73,7 +73,7 @@ class ChatStore:
   except Exception:raise ChatError('The attachment link could not be opened. Please retry.',503)
 
 def install(app,ns,store=None):
- store=store or ChatStore(ns);slots=threading.BoundedSemaphore(3)
+ store=store or ChatStore(ns);slots=threading.BoundedSemaphore(3);upload_slots=threading.BoundedSemaphore(1)
  def reply(data,status=200):
   r=jsonify(data);r.status_code=status;r.headers['Cache-Control']='no-store';r.headers['X-Content-Type-Options']='nosniff';return r
  def actor():
@@ -91,12 +91,14 @@ def install(app,ns,store=None):
  def endpoint(fn):
   @functools.wraps(fn)
   def wrapped(*args,**kwargs):
-   if not slots.acquire(blocking=False):return reply({'success':False,'error':'Community is busy. Please retry shortly.'},503)
+   lane=upload_slots if request.path=='/community/upload' else slots
+   if not lane.acquire(blocking=False):
+    response=reply({'success':False,'code':'NP_COMMUNITY_CAPACITY_BUSY','operation_started':False,'error':'Chat is busy. Please retry shortly.'},503);response.headers['Retry-After']='1';return response
    try:
     who=actor();result=fn(who,*args,**kwargs);return reply({'success':True,'release':RELEASE,'data':result})
    except ChatError as e:return reply({'success':False,'error':str(e)},e.status)
    except (ValueError,TypeError,AttributeError,OverflowError):return reply({'success':False,'error':'Check the community request details'},400)
-   finally:slots.release()
+   finally:lane.release()
   return wrapped
  def body():
   if request.content_length and request.content_length>20000:raise ChatError('This message is too large',413)
@@ -114,6 +116,11 @@ def install(app,ns,store=None):
   if request.args.get('before'):data['before']=int(request.args['before'])
   if request.args.get('search'):data['search']=request.args['search'][:80]
   return store.command(who,'history',data)
+ @app.get('/community/members')
+ @endpoint
+ def members(who):
+  if not who['manage']:raise ChatError('Community management permission is required',403)
+  return store.command(who,'members',{'search':request.args.get('search','')[:80],'status':request.args.get('status','all'),'offset':max(0,int(request.args.get('offset','0')))})
  @app.post('/community/action')
  @endpoint
  def action(who):
