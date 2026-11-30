@@ -37,9 +37,15 @@ UTF-8 TXT and CSV. SVG, executable and HTML uploads are not accepted.
 
 ## Experience and controls
 
-- Trader Lounge, Trading Discussions, staff-only Announcements and Help Desk.
+- Trader Lounge is the default room, even when Announcements is returned first.
+  Announcements remains staff-only, with a clear explanation and Open Trader
+  Lounge button for traders. Trading Discussions and Help Desk remain available.
 - One private support conversation per trader; visible to that trader and staff
   assigned Community access. Staff must use the Community workspace to reply.
+- The file picker lives outside the dashboard root, surviving foreground/polling
+  redraws while the native mobile file chooser is open. Selection is bound to the
+  original room/session and discarded on identity changes. Upload state survives
+  redraws; sending is disabled until the attachment is ready.
 - Saved history, earlier-message pagination, full-text search, replies, emoji
   picker, reactions, file/image preview and unread room/navigation counts.
 - Community rules accepted before posting. Staff badge comes from verified server
@@ -93,6 +99,8 @@ anon-role JWT or a publishable key as the live notification key.
 - `tests/test_community_browser.js`: two-user simulated live events, emoji,
   replies/reactions, upload/preview, search, idempotent retry, private help,
   report resolution, moderation and mobile layouts.
+- `tests/test_community_upload_browser.js`: actual trader HTML, native chooser
+  across redraws, a real multipart image, upload/send coordination and room rules.
 - `tests/test_community_integration_browser.js`: actual trader bundle and compact
   admin registry, escaping/XSS and viewport checks.
 - `tests.sql`: real Postgres transaction rolled back after checking privacy,

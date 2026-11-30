@@ -52,6 +52,21 @@ class CommunityApiTests(unittest.TestCase):
   image=io.BytesIO();Image.new('RGB',(200,100),'gold').save(image,'PNG');image.seek(0)
   name,mime,data=clean_upload(FileStorage(stream=image,filename='photo.png'));self.assertEqual(mime,'image/webp');self.assertEqual(name,'photo.webp')
   with Image.open(io.BytesIO(data)) as im:self.assertEqual(im.format,'WEBP')
+ def test_real_multipart_image_completes_upload_pipeline(self):
+  image=io.BytesIO();Image.new('RGB',(200,100),'gold').save(image,'PNG');image.seek(0)
+  room='ec05f05a-668c-4a52-9290-3386d8bc0730'
+  r=self.c.post('/community/upload',data={'room_id':room,'file':(image,'phone-photo.png','image/png')})
+  self.assertEqual(r.status_code,200,r.get_json())
+  self.assertEqual([op for _,op,_ in self.store.calls],['reserve_file','file_ready'])
+  self.assertEqual(self.store.calls[0][0]['subject'],'trader:'+self.tid)
+  self.assertEqual(self.store.calls[0][2]['room_id'],room)
+  path,mime,data=self.store.uploaded;self.assertTrue(path.endswith('.webp'));self.assertEqual(mime,'image/webp')
+  with Image.open(io.BytesIO(data)) as im:self.assertEqual(im.format,'WEBP');self.assertEqual(im.size,(200,100))
+  self.assertNotIn('path',r.get_json()['data'])
+ def test_readonly_staff_cannot_upload_image(self):
+  self.staff={'id':'reader','name':'Staff','role':'staff','permissions':{'community':'view'}}
+  r=self.c.post('/community/upload',data={'room_id':'ec05f05a-668c-4a52-9290-3386d8bc0730','file':(io.BytesIO(b'fake'),'photo.png')})
+  self.assertEqual(r.status_code,403);self.assertEqual(self.store.calls,[])
  def test_bad_file_and_input(self):
   for name,data in [('bad.svg',b'<svg/>'),('bad.png',b'fake'),('bad.txt',b'bad\x00body'),('bad.exe',b'MZ'),('bad.pdf',b'not a pdf')]:
    with self.subTest(name=name):
