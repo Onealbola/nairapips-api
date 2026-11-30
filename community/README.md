@@ -118,3 +118,12 @@ Failed uploads retain the selected file in the current in-memory draft for an
 explicit Retry upload. Uploading does not post a message; Send remains separate.
 The browser upload test covers a real large photo, verified compressed dimensions,
 a response delayed for 19 seconds, and manual retry without automatic posting.
+
+Photos render inline automatically; tap enlarges an image. Visible images are
+loaded through the existing authenticated file endpoint, with at most two
+preview resolutions at once. A bounded, in-memory session cache reuses signed
+links for 45 seconds (their server lifetime is 60 seconds). Own uploads can use
+the already selected local preview immediately after Send. Session teardown
+clears this cache. No bucket is public and documents retain their file cards.
+Community server calls reuse a separate HTTP connection pool per request thread,
+avoiding repeated TLS handshakes during identity/reservation/storage/finalisation.

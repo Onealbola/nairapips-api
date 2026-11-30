@@ -41,8 +41,16 @@ def clean_upload(file):
 
 class ChatStore:
  def __init__(self,ns):
-  self.ns=ns;self.http=ns['requests'];self.base=ns['SUPABASE_URL'].rstrip('/');self.key=ns.get('SUPABASE_SERVICE_ROLE_KEY') or ''
+  self.ns=ns;self.transport=ns['requests'];self._http_local=threading.local();self.base=ns['SUPABASE_URL'].rstrip('/');self.key=ns.get('SUPABASE_SERVICE_ROLE_KEY') or ''
   self.headers={'apikey':self.key,'Authorization':'Bearer '+self.key}
+ @property
+ def http(self):
+  # Keep TLS connections warm across the authenticated multi-stage upload.
+  # Each request thread owns its session; mutable sessions are never shared.
+  if not hasattr(self._http_local,'session'):
+   factory=getattr(self.transport,'Session',None)
+   self._http_local.session=factory() if factory else self.transport
+  return self._http_local.session
  def command(self,actor,op,data=None):
   if not self.key:raise ChatError('Community storage is unavailable',503)
   try:

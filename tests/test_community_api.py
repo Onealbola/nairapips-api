@@ -1,7 +1,8 @@
-import io,json,base64,unittest
+import io,json,base64,unittest,threading
+from types import SimpleNamespace
 from flask import Flask,jsonify
 from PIL import Image
-from community_api import install,clean_upload,ChatError,public_key
+from community_api import install,clean_upload,ChatError,public_key,ChatStore
 from werkzeug.datastructures import FileStorage
 class Store:
  def __init__(self):self.calls=[];self.inactive=False
@@ -21,6 +22,15 @@ class CommunityApiTests(unittest.TestCase):
   self.app=Flask(__name__);self.store=Store();self.staff=None;self.tid='0ea238b1-e75d-439b-a6c1-674002c23309'
   self.ns={'requests':None,'SUPABASE_URL':'https://database.invalid','SUPABASE_KEY':'service_secret','_request_admin_auth':lambda:self.staff,'_require_admin':lambda:(self.staff,None),'_request_trader_auth_token':lambda:'signed-fixture','_trader_id_from_auth_token':lambda x:self.tid}
   install(self.app,self.ns,self.store);self.c=self.app.test_client()
+ def test_upload_transport_reuses_connections_per_thread(self):
+  sessions=[]
+  def session():
+   value=object();sessions.append(value);return value
+  store=ChatStore({'requests':SimpleNamespace(Session=session),'SUPABASE_URL':'https://database.invalid','SUPABASE_SERVICE_ROLE_KEY':'fixture'})
+  first=store.http;self.assertIs(store.http,first)
+  other=[]
+  worker=threading.Thread(target=lambda:other.append((store.http,store.http)));worker.start();worker.join(2)
+  self.assertFalse(worker.is_alive());self.assertIs(other[0][0],other[0][1]);self.assertIsNot(first,other[0][0]);self.assertEqual(len(sessions),2)
  def test_identity_from_session_only(self):
   r=self.c.post('/community/action',json={'action':'send','room_id':'x','author':'staff:owner','staff':True,'actor':{'manage':True}});self.assertEqual(r.status_code,200)
   who,op,data=self.store.calls[-1];self.assertEqual(who['subject'],'trader:'+self.tid);self.assertFalse(who['staff']);self.assertFalse(who['manage'])
