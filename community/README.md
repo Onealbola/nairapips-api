@@ -109,3 +109,12 @@ anon-role JWT or a publishable key as the live notification key.
 - `tools/check_community_realtime.py`: manual real-network two-socket validation.
   Once CONNECTED appears twice, update the `validation-socket` notification row
   through authorised SQL, then remove that test signal. Never sends chat content.
+
+Mobile attachment transfers use a separate 90-second deadline; ordinary chat
+requests keep the 18-second deadline. Supported photos above 256 KiB are resized
+on the device to a 1600-pixel longest edge and encoded as WebP where this reduces
+transfer size. Server validation, private storage and the 8 MiB limit still apply.
+Failed uploads retain the selected file in the current in-memory draft for an
+explicit Retry upload. Uploading does not post a message; Send remains separate.
+The browser upload test covers a real large photo, verified compressed dimensions,
+a response delayed for 19 seconds, and manual retry without automatic posting.
