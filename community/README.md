@@ -1,7 +1,9 @@
 # NairaPips Community
 
 The existing signed trader/staff sessions remain authoritative. `community_api.py`
-verifies the current trader or live staff access on every request. The isolated
+verifies the current trader or live staff access on every request. The shared
+client reads `SESSION.auth_token` on the trader page and `SESSION.token` on
+the admin page; these session fields must not be treated as interchangeable. The isolated
 `np_chat_*` tables never modify trading, account, purchase or payment records.
 
 ## Live delivery and privacy
