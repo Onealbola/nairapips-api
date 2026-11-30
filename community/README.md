@@ -127,3 +127,12 @@ the already selected local preview immediately after Send. Session teardown
 clears this cache. No bucket is public and documents retain their file cards.
 Community server calls reuse a separate HTTP connection pool per request thread,
 avoiding repeated TLS handshakes during identity/reservation/storage/finalisation.
+
+Replying: a visible Reply button and the message menu both select a quoted reply.
+A stationary 500 ms press on message text or a photo also selects it; moving more
+than 10 pixels, scrolling or cancelling the gesture stops the selection timer.
+The selected message stays highlighted across history refreshes, with a named
+reply preview and cancel control above the composer. Photo-only replies use the
+attachment name in that preview. Tapping a posted quote highlights its original
+message when it is present in the loaded history. Posting permissions and the
+existing server-validated reply ID remain authoritative.
