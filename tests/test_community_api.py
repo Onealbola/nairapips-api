@@ -52,6 +52,15 @@ class CommunityApiTests(unittest.TestCase):
   image=io.BytesIO();Image.new('RGB',(200,100),'gold').save(image,'PNG');image.seek(0)
   name,mime,data=clean_upload(FileStorage(stream=image,filename='photo.png'));self.assertEqual(mime,'image/webp');self.assertEqual(name,'photo.webp')
   with Image.open(io.BytesIO(data)) as im:self.assertEqual(im.format,'WEBP')
+ def test_gallery_images_without_filename_extension(self):
+  for filename in ('', 'image', 'gallery-content-123'):
+   with self.subTest(filename=filename):
+    image=io.BytesIO();Image.new('RGB',(40,30),'gold').save(image,'JPEG');image.seek(0)
+    name,mime,data=clean_upload(FileStorage(stream=image,filename=filename,content_type='application/octet-stream'))
+    self.assertEqual(mime,'image/webp');self.assertTrue(name.endswith('.webp'))
+    with Image.open(io.BytesIO(data)) as im:self.assertEqual(im.format,'WEBP')
+ def test_gallery_mime_does_not_accept_invalid_bytes(self):
+  with self.assertRaises(ChatError):clean_upload(FileStorage(stream=io.BytesIO(b'not image'),filename='gallery',content_type='image/jpeg'))
  def test_real_multipart_image_completes_upload_pipeline(self):
   image=io.BytesIO();Image.new('RGB',(200,100),'gold').save(image,'PNG');image.seek(0)
   room='ec05f05a-668c-4a52-9290-3386d8bc0730'

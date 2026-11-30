@@ -3,7 +3,7 @@ import io,re,uuid,threading,functools,json,base64
 from datetime import datetime,timezone
 from pathlib import PurePath
 from flask import request,jsonify
-from PIL import Image,UnidentifiedImageError
+from PIL import Image,ImageOps,UnidentifiedImageError
 from staff_access import owner,permissions,LEVELS
 RELEASE='community-20261130-v1'
 def public_key(value):
@@ -19,16 +19,17 @@ class ChatError(Exception):
  def __init__(self,message,status=400):super().__init__(message);self.status=status
 
 def clean_upload(file):
- if not file:raise ChatError('Choose an image, PDF, text or CSV file')
+ if file is None:raise ChatError('Choose an image, PDF, text or CSV file')
  data=file.read(MAX_FILE+1)
  if not data or len(data)>MAX_FILE:raise ChatError('Choose a file below 8 MB')
  name=re.sub(r'[\x00-\x1f\\/:<>"|?*]','_',PurePath(file.filename or 'attachment').name)[:100]
  ext=name.lower().rsplit('.',1)[-1]
- if ext in {'jpg','jpeg','png','webp'}:
+ # Gallery providers can omit extensions; verify actual image bytes, never trust MIME alone.
+ if ext in {'jpg','jpeg','png','webp'} or data.startswith((b'\x89PNG\r\n\x1a\n',b'\xff\xd8\xff')) or (data[:4]==b'RIFF' and data[8:12]==b'WEBP'):
   try:
    with Image.open(io.BytesIO(data)) as image:
     if image.format not in {'JPEG','PNG','WEBP'} or image.width*image.height>20000000:raise ChatError('Choose a JPG, PNG or WebP under 20 megapixels')
-    image.load();image=image.convert('RGB');image.thumbnail((2000,2000));out=io.BytesIO();image.save(out,'WEBP',quality=85);data=out.getvalue()
+    image.load();image=ImageOps.exif_transpose(image).convert('RGB');image.thumbnail((2000,2000));out=io.BytesIO();image.save(out,'WEBP',quality=85);data=out.getvalue()
    return name.rsplit('.',1)[0]+'.webp','image/webp',data
   except (UnidentifiedImageError,OSError,Image.DecompressionBombError):raise ChatError('This image could not be opened')
  if ext=='pdf' and data.startswith(b'%PDF-'):return name,'application/pdf',data
