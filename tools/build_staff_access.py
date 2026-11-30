@@ -1,6 +1,9 @@
 """Build the authoritative Staff workspace into standalone and compact admin panels."""
 from pathlib import Path
+from datetime import datetime,timezone
 import re,subprocess,sys,zipfile
+# cPanel preserves ZIP timestamps; a fixed 1980 date leaves old pages cached.
+BUILD_TIME=tuple(datetime.now(timezone.utc).timetuple()[:6])
 ROOT=Path(__file__).resolve().parents[1]
 ASSETS=ROOT/'website-downloads'
 script=(ASSETS/'staff-access.js').read_text()
@@ -11,7 +14,7 @@ subprocess.run([sys.executable,str(ROOT/'tools/build_small_admin.py')],cwd=ROOT,
 def archive(path,entries):
  with zipfile.ZipFile(path,'w',zipfile.ZIP_DEFLATED) as z:
   for name,content in entries.items():
-   info=zipfile.ZipInfo(name);info.external_attr=0o100644<<16;info.compress_type=zipfile.ZIP_DEFLATED;z.writestr(info,content)
+   info=zipfile.ZipInfo(name,date_time=BUILD_TIME);info.external_attr=0o100644<<16;info.compress_type=zipfile.ZIP_DEFLATED;z.writestr(info,content)
 with zipfile.ZipFile(ASSETS/'nairapips-admin-small.zip') as z:entries={name:z.read(name) for name in z.namelist() if name!='index.html'}
 for name in ['nairapips-staff-access.zip','nairapips-admin-mobile.zip']:archive(ASSETS/name,entries)
 for name in ['nairapips-mobile-update.zip','nairapips-catalogue-sync.zip']:
