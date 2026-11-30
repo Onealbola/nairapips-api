@@ -10,6 +10,8 @@ class PanelDeliveryTests(unittest.TestCase):
         self.assertIn('no-store',response.headers['Cache-Control'])
         self.assertIn(b'NP_ADMIN_PURCHASE_LAYOUT',response.data)
         self.assertIn(b'np-purchase-table',response.data)
+        self.assertIn(b'2026-11-30-all-modules',response.data)
+        self.assertIn(b'np-admin-ledger',response.data)
         self.assertIn(b'NP_COMMUNITY_RELEASE',response.data)
         self.assertLess(response.data.index(b'NP_ADMIN_PURCHASE_LAYOUT'),response.data.index(b'NP_COMMUNITY_RELEASE'))
 

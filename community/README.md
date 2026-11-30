@@ -156,3 +156,20 @@ widths and horizontal scrolling by the purchase header structure. It does not
 change finance reads, totals, approval handlers or any Community functionality.
 This delivery lets previously installed cPanel admin pages receive the correction
 on a full reload without replacing their local files.
+
+The admin presentation patch now sizes every headed ledger (three or more
+columns), including modal ledgers, by its column content instead of applying one
+560px minimum to all tables. Account numbers, amounts, dates, badges and buttons
+remain unbroken; descriptive columns wrap inside their own space. Two-column
+summaries remain as designed. The purchase-specific correction is retained.
+Offer Strategies and its rule modal also escape Unicode JSON during their legacy
+base64 template rendering, preserving emoji/currency text for existing handlers.
+That compatibility wrapper restores native btoa immediately after each renderer.
+Verification covers all 34 configured modules, 32 populated ledger header
+structures, and the actual purchase/MT5 screens at four viewport widths.
+
+Legacy admin dialogs using showModal(title, html) now receive both their heading
+and form, while one-argument showModal(html) calls retain their original behavior.
+Narrow modal grids collapse to one column with full-span sections, keeping MT5
+and promotion form controls inside the dialog. The audit verifies these entry
+forms without submitting or changing any live data.
