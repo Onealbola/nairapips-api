@@ -29,7 +29,7 @@ def register_panel_delivery(app, root=None):
 
     @app.get('/public/community-workspace.js')
     def community_workspace_script():
-        response=make_response((assets/'community.js').read_text());response.mimetype='application/javascript'
+        response=make_response((assets/'admin-layout.js').read_text()+'\n'+(assets/'community.js').read_text());response.mimetype='application/javascript'
         response.headers['Cache-Control']='no-store, max-age=0'
         response.headers['X-Content-Type-Options']='nosniff'
         return response

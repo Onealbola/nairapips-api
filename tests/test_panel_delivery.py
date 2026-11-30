@@ -4,6 +4,15 @@ from flask import Flask,jsonify
 from panel_delivery import register_panel_delivery,RELEASE
 
 class PanelDeliveryTests(unittest.TestCase):
+    def test_existing_admin_remote_loader_delivers_purchase_layout(self):
+        response=self.client.get('/public/community-workspace.js')
+        self.assertEqual(response.status_code,200)
+        self.assertIn('no-store',response.headers['Cache-Control'])
+        self.assertIn(b'NP_ADMIN_PURCHASE_LAYOUT',response.data)
+        self.assertIn(b'np-purchase-table',response.data)
+        self.assertIn(b'NP_COMMUNITY_RELEASE',response.data)
+        self.assertLess(response.data.index(b'NP_ADMIN_PURCHASE_LAYOUT'),response.data.index(b'NP_COMMUNITY_RELEASE'))
+
     def test_individual_mobile_downloads_match_builds(self):
         for route,filename in [('staff-access-update.zip','nairapips-staff-access.zip'),('mobile-admin-update.zip','nairapips-admin-mobile.zip'),('mobile-trader-update.zip','nairapips-trader-mobile.zip')]:
             r=self.client.get('/downloads/'+route)

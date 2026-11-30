@@ -149,3 +149,10 @@ are not uploaded again. Storage cleanup must retain a root object while forwarde
 references exist. Existing private file checks still apply in the destination.
 `forwarding.sql` is the installed incremental update; `forwarding-tests.sql` and
 `forwarding-privacy-tests.sql` use new fixtures inside rolled-back transactions.
+
+The existing admin remote workspace delivery also includes the independent
+`admin-layout.js` presentation patch. It scopes purchase-table column/action
+widths and horizontal scrolling by the purchase header structure. It does not
+change finance reads, totals, approval handlers or any Community functionality.
+This delivery lets previously installed cPanel admin pages receive the correction
+on a full reload without replacing their local files.
