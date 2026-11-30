@@ -1,0 +1,87 @@
+# NairaPips Community
+
+The existing signed trader/staff sessions remain authoritative. `community_api.py`
+verifies the current trader or live staff access on every request. The isolated
+`np_chat_*` tables never modify trading, account, purchase or payment records.
+
+## Live delivery and privacy
+
+Supabase Postgres Changes pushes notification counters from `np_chat_signals` over
+WebSockets. These records contain only a public room UUID or the generic
+`private-support`/`rooms` key, a random version and a timestamp. They contain no
+messages, names, private room IDs or files. Clients fetch actual content through
+the authenticated API. Bursts are batched at 220ms; reconnect and foreground events
+catch up from saved history. A visibly degraded connection uses a ten-second
+fallback, and the thirty-second heartbeat checks for missed updates.
+
+All other community tables have RLS enabled and no browser grants/policies.
+`np_chat_command` is SECURITY INVOKER and executable only by `service_role`.
+It receives its actor from the server, never from a caller-supplied identity.
+SQL commands check conversation scope, visibility, member status and write/manage
+permissions. A per-process API semaphore limits chat to three concurrent requests
+so long chat connections do not consume the business API's request slots.
+
+Private attachments use `np-community-private`, a nonpublic bucket. An additional
+RESTRICTIVE storage policy excludes this bucket from existing permissive legacy
+policies. The API checks room access before issuing a sixty-second signed link.
+Images are decoded, resized and reencoded as WebP; other accepted types are PDF,
+UTF-8 TXT and CSV. SVG, executable and HTML uploads are not accepted.
+
+## Experience and controls
+
+- Trader Lounge, Trading Discussions, staff-only Announcements and Help Desk.
+- One private support conversation per trader; visible to that trader and staff
+  assigned Community access. Staff must use the Community workspace to reply.
+- Saved history, earlier-message pagination, full-text search, replies, emoji
+  picker, reactions, file/image preview and unread room/navigation counts.
+- Community rules accepted before posting. Staff badge comes from verified server
+  identity. Failed-send retries keep the same idempotency nonce.
+- Owner always has management access. Staff's Community & Private Chat module:
+  View reads; Edit posts and replies; Full/Manage also moderates and changes rooms.
+- Report and block/unblock; remove own messages; edit own messages for 15 minutes.
+- Managers pin/remove, warn, mute (1 minute–7 days), suspend/restore, resolve
+  reports and review moderation history. Suspensions affect community only.
+- Managers lock a room, turn attachments off or set slow mode (0–300 seconds).
+- Global per-member posting cap: 20/minute and at least one second between posts.
+  Reaction interval: 500ms. Daily upload cap: 20 files, each <=8MiB; <=3/message.
+- Typing expires after eight seconds; online means a heartbeat in the last 90s.
+
+Voice/video, device push notifications and arbitrary trader-to-trader direct
+messages are not part of this release. Unread indicators are in-dashboard.
+
+## Deployment and assets
+
+`schema.sql` is a fresh-install schema snapshot, not a command to rerun on an
+existing deployment. The Supabase migration history records the initial schema
+and forward RPC corrections. `command.sql` is the current RPC definition.
+The only published community table is the notification-only signal table.
+
+`community.js` is appended to the existing hosted trader bundle, before
+`account-rows.js`, so existing cPanel trader pages receive it on refresh.
+`tools/build_community.py` embeds the workspace in both admin editions and calls
+the existing Market Strip/Staff/compact-admin builders. Hosted `/control-panel`
+is current immediately; existing cPanel admin requires `/downloads/community-admin.zip`
+extracted inside `public_html/admin`.
+
+Admin loads a vendored Supabase JS UMD fallback when the existing client is absent:
+`@supabase/supabase-js@2.86.0`, MIT (`SUPABASE_CLIENT_LICENSE`). Source:
+https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.86.0/dist/umd/supabase.js
+SHA256: 6c6a807c5c8087d2ea1b3bfac3632b0bedff0a0700ee521a560a1893d364554e.
+No server credentials are sent to the browser; the bootstrap only permits an
+anon-role JWT or a publishable key as the live notification key.
+
+## Validation
+
+- `tests/test_community_api.py`: original identity binding, fresh roles, input and
+  file validation, signed-file scope and secret-key suppression.
+- `tests/test_community_browser.js`: two-user simulated live events, emoji,
+  replies/reactions, upload/preview, search, idempotent retry, private help,
+  report resolution, moderation and mobile layouts.
+- `tests/test_community_integration_browser.js`: actual trader bundle and compact
+  admin registry, escaping/XSS and viewport checks.
+- `tests.sql`: real Postgres transaction rolled back after checking privacy,
+  idempotency/rates, message operations, moderation and anonymous storage/RLS.
+  Run only as an authorised database test; never replace production identities.
+- `tools/check_community_realtime.py`: manual real-network two-socket validation.
+  Once CONNECTED appears twice, update the `validation-socket` notification row
+  through authorised SQL, then remove that test signal. Never sends chat content.

@@ -196,5 +196,11 @@
     "label": "Market Strip",
     "group": "Community",
     "owner_only": false
+  },
+  {
+    "id": "community",
+    "label": "Community & Private Chat",
+    "group": "Community",
+    "owner_only": false
   }
 ]

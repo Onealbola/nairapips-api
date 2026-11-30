@@ -27,9 +27,13 @@ def register_panel_delivery(app, root=None):
         response.headers['X-Robots-Tag']='noindex, nofollow'
         return response
 
+    @app.get('/public/community-client.js')
+    def community_realtime_client():
+        return send_file(assets/'community-client.js',mimetype='application/javascript',max_age=86400)
+
     @app.get('/public/trader-catalogue.js')
     def trader_catalogue_script():
-        r=make_response((assets/'account-plan-selector.js').read_text()+'\n'+(assets/'trader-catalog-sync.js').read_text()+'\n'+(assets/'account-reporting.js').read_text()+'\n'+(assets/'private-offer-scope.js').read_text()+'\n'+(assets/'reset-journey-scope.js').read_text()+'\n'+(assets/'payout-profit-target.js').read_text()+'\n'+(assets/'included-open-cycles.js').read_text()+'\n'+(assets/'checkout-terms.js').read_text()+'\n'+(assets/'dashboard-account-state.js').read_text()+'\n'+(assets/'reset-activities.js').read_text()+'\n'+(assets/'market-strip.js').read_text()+'\n'+(assets/'account-rows.js').read_text());r.mimetype='application/javascript'
+        r=make_response((assets/'account-plan-selector.js').read_text()+'\n'+(assets/'trader-catalog-sync.js').read_text()+'\n'+(assets/'account-reporting.js').read_text()+'\n'+(assets/'private-offer-scope.js').read_text()+'\n'+(assets/'reset-journey-scope.js').read_text()+'\n'+(assets/'payout-profit-target.js').read_text()+'\n'+(assets/'included-open-cycles.js').read_text()+'\n'+(assets/'checkout-terms.js').read_text()+'\n'+(assets/'dashboard-account-state.js').read_text()+'\n'+(assets/'reset-activities.js').read_text()+'\n'+(assets/'market-strip.js').read_text()+'\n'+(assets/'community.js').read_text()+'\n'+(assets/'account-rows.js').read_text());r.mimetype='application/javascript'
         r.headers['Cache-Control']='no-store, max-age=0'
         r.headers['X-Content-Type-Options']='nosniff'
         return r
@@ -188,6 +192,10 @@ def register_panel_delivery(app, root=None):
     @app.get('/downloads/mobile-panels-update.zip')
     def mobile_panels_update_archive():
         return mobile_archive('nairapips-mobile-update.zip','NairaPips-Mobile-Panels-Update.zip')
+
+    @app.get('/downloads/community-admin.zip')
+    def community_admin_archive():
+        return mobile_archive('nairapips-staff-access.zip','NairaPips-Community-Admin.zip')
 
     @app.get('/downloads/market-strip-admin.zip')
     def market_strip_admin_archive():

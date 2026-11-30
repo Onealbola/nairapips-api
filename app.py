@@ -60382,6 +60382,9 @@ _np_install_unused_account_seed(app,globals())
 from market_strip import install as _np_install_market_strip
 _np_install_market_strip(app, globals())
 
+from community_api import install as _np_install_community
+_np_install_community(app, globals())
+
 from staff_access import install as _np_install_staff_access
 _np_install_staff_access(app, globals())
 

@@ -54,6 +54,7 @@ def permissions(raw):
 def module_for(path):
     """Server-owned route policy: unknown staff operations require the owner."""
     p=path.lower()
+    if p.startswith('/community/'):return 'community'
     if p.startswith('/admin/market-strip'):return 'marketStrip'
     if p.startswith('/staff_members') or '/staff_' in p:return 'staff'
     if 'black-book' in p:return 'blackBook'
@@ -171,6 +172,8 @@ def install(app,ns,store=None):
         if request.method in ('GET','HEAD') and request.path in READ_SHARING and set(permissions(staff.get('permissions'))).intersection(READ_SHARING[request.path]):return None
         module=module_for(request.path)
         level=permissions(staff.get('permissions')).get(module,'none')
+        if request.path=='/community/action' and isinstance(request.get_json(silent=True),dict) and request.get_json(silent=True).get('action') in {'heartbeat','read','reports','audit','blocks'}:
+            return None if LEVELS.get(level,0)>=1 else fail('Community access is required.')
         required=3 if request.method=='DELETE' or re.search(r'delete|remove',request.path,re.I) else 1 if request.method in ('GET','HEAD') else 2
         if module=='staff' or LEVELS.get(level,0)<required:return fail('You do not have access to this module or action. Contact your administrator.')
     app.before_request_funcs.setdefault(None,[]).insert(0,gate)

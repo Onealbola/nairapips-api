@@ -1,0 +1,68 @@
+begin;
+do $$
+declare
+ a jsonb:='{"subject":"trader:community-fixture-a","name":"Fixture A","staff":false,"write":true,"manage":false}';
+ b jsonb:='{"subject":"trader:community-fixture-b","name":"Fixture B","staff":false,"write":true,"manage":false}';
+ admin jsonb:='{"subject":"staff:community-fixture-owner","name":"Fixture Owner","staff":true,"write":true,"manage":true}';
+ viewer jsonb:='{"subject":"staff:community-fixture-view","name":"Fixture Viewer","staff":true,"write":false,"manage":false}';
+ r uuid; private_r uuid; msg jsonb; reply jsonb; out jsonb; nonce uuid:=gen_random_uuid(); failed boolean; f_id uuid;
+begin
+ select id into r from public.np_chat_rooms where slug='lounge';
+ perform public.np_chat_command(a,'bootstrap');perform public.np_chat_command(b,'bootstrap');
+ failed:=false;begin perform public.np_chat_command(a,'send',jsonb_build_object('room_id',r,'nonce',nonce,'body','must require rules'));exception when raise_exception then failed:=true;end;if not failed then raise exception 'RULES GATE FAILED';end if;
+ perform public.np_chat_command(a,'accept_rules');perform public.np_chat_command(b,'accept_rules');perform public.np_chat_command(admin,'accept_rules');
+ msg:=public.np_chat_command(a,'send',jsonb_build_object('room_id',r,'nonce',nonce,'body','Fixture hello 👋 <script>alert(1)</script>'));
+ out:=public.np_chat_command(a,'send',jsonb_build_object('room_id',r,'nonce',nonce,'body','Fixture hello 👋 <script>alert(1)</script>'));
+ if msg->>'id'<>out->>'id' then raise exception 'IDEMPOTENCY FAILED';end if;
+ failed:=false;begin perform public.np_chat_command(a,'send',jsonb_build_object('room_id',r,'nonce',gen_random_uuid(),'body','too fast'));exception when raise_exception then failed:=true;end;if not failed then raise exception 'RATE LIMIT FAILED';end if;
+ reply:=public.np_chat_command(b,'send',jsonb_build_object('room_id',r,'nonce',gen_random_uuid(),'body','Reply fixture','reply_id',msg->'id'));
+ perform public.np_chat_command(b,'react',jsonb_build_object('message_id',msg->'id','emoji','🔥'));
+ out:=public.np_chat_command(a,'history',jsonb_build_object('room_id',r,'mark_read',true));
+ if jsonb_array_length(out->'messages')<>2 or out->'messages'->0->'reactions'->0->>'emoji'<>'🔥' then raise exception 'HISTORY OR REACTION FAILED';end if;
+ failed:=false;begin perform public.np_chat_command(b,'send',jsonb_build_object('room_id',(select id from public.np_chat_rooms where slug='announcements'),'nonce',gen_random_uuid(),'body','cannot impersonate announcement'));exception when raise_exception then failed:=true;end;if not failed then raise exception 'ANNOUNCEMENT WRITE GATE FAILED';end if;
+ perform public.np_chat_command(a,'edit',jsonb_build_object('message_id',msg->'id','body','Edited fixture'));
+ perform public.np_chat_command(admin,'pin',jsonb_build_object('message_id',msg->'id'));
+ out:=public.np_chat_command(a,'history',jsonb_build_object('room_id',r,'search','Edited'));
+ if jsonb_array_length(out->'messages')<>1 or jsonb_array_length(out->'pins')<>1 then raise exception 'SEARCH OR PIN FAILED';end if;
+ private_r:=(public.np_chat_command(a,'open_support')->>'id')::uuid;
+ failed:=false;begin perform public.np_chat_command(b,'history',jsonb_build_object('room_id',private_r));exception when raise_exception then failed:=true;end;if not failed then raise exception 'PRIVATE ROOM LEAK';end if;
+ if exists(select 1 from jsonb_array_elements(public.np_chat_command(b,'bootstrap')->'rooms') v where v->>'id'=private_r::text) then raise exception 'PRIVATE ROOM LIST LEAK';end if;
+ perform public.np_chat_command(admin,'history',jsonb_build_object('room_id',private_r));
+ failed:=false;begin perform public.np_chat_command(viewer,'moderate',jsonb_build_object('target',a->>'subject','moderation_action','suspend','reason','must not pass'));exception when raise_exception then failed:=true;end;if not failed then raise exception 'STAFF VIEW PRIVILEGE ESCALATION';end if;
+ perform public.np_chat_command(b,'report',jsonb_build_object('message_id',msg->'id','reason','Fixture report for moderation'));
+ out:=public.np_chat_command(admin,'reports');if jsonb_array_length(out)<>1 then raise exception 'REPORT FAILED';end if;
+ perform public.np_chat_command(admin,'resolve_report',jsonb_build_object('id',out->0->>'id'));
+ perform public.np_chat_command(admin,'moderate',jsonb_build_object('target',a->>'subject','moderation_action','mute','minutes',15,'reason','Fixture mute reason'));
+ failed:=false;begin perform public.np_chat_command(a,'typing',jsonb_build_object('room_id',r));exception when raise_exception then failed:=true;end;if not failed then raise exception 'MUTE FAILED';end if;
+ perform public.np_chat_command(admin,'moderate',jsonb_build_object('target',a->>'subject','moderation_action','restore','reason','Restore fixture member'));
+ perform public.np_chat_command(admin,'room_settings',jsonb_build_object('room_id',r,'locked',true,'attachments_enabled',false,'slow_seconds',30));
+ failed:=false;begin perform public.np_chat_command(b,'typing',jsonb_build_object('room_id',r));exception when raise_exception then failed:=true;end;if not failed then raise exception 'ROOM LOCK FAILED';end if;
+ perform public.np_chat_command(admin,'room_settings',jsonb_build_object('room_id',r,'locked',false,'attachments_enabled',true,'slow_seconds',30));
+ update public.np_chat_members set last_sent=now()-interval '2 seconds' where subject=b->>'subject';
+ failed:=false;begin perform public.np_chat_command(b,'send',jsonb_build_object('room_id',r,'nonce',gen_random_uuid(),'body','slow mode test'));exception when raise_exception then failed:=true;end;if not failed then raise exception 'SLOW MODE FAILED';end if;
+ perform public.np_chat_command(admin,'room_settings',jsonb_build_object('room_id',r,'locked',false,'attachments_enabled',true,'slow_seconds',0));
+ out:=public.np_chat_command(a,'reserve_file',jsonb_build_object('room_id',private_r,'name','test.txt','mime','text/plain','bytes',20,'path','community-fixture-file.txt'));f_id:=(out->>'id')::uuid;
+ perform public.np_chat_command(a,'file_ready',jsonb_build_object('room_id',private_r,'id',f_id));
+ failed:=false;begin perform public.np_chat_command(b,'file',jsonb_build_object('id',f_id));exception when raise_exception then failed:=true;end;if not failed then raise exception 'PRIVATE FILE LEAK';end if;
+ perform public.np_chat_command(b,'block',jsonb_build_object('target',a->>'subject','blocked',true));
+ out:=public.np_chat_command(b,'history',jsonb_build_object('room_id',r));if jsonb_array_length(out->'messages')<>1 then raise exception 'BLOCK FAILED';end if;
+ perform public.np_chat_command(b,'block',jsonb_build_object('target',a->>'subject','blocked',false));
+ out:=public.np_chat_command(b,'history',jsonb_build_object('room_id',r));if jsonb_array_length(out->'messages')<>2 then raise exception 'UNBLOCK FAILED';end if;
+ perform public.np_chat_command(admin,'remove',jsonb_build_object('message_id',msg->'id'));
+ if exists(select 1 from public.np_chat_messages where id=(msg->>'id')::bigint and (not deleted or body<>'' or pinned)) then raise exception 'REMOVE FAILED';end if;
+ perform public.np_chat_command(admin,'moderate',jsonb_build_object('target',a->>'subject','moderation_action','suspend','reason','Fixture suspension reason'));
+ failed:=false;begin perform public.np_chat_command(a,'history',jsonb_build_object('room_id',r));exception when raise_exception then failed:=true;end;if not failed then raise exception 'SUSPENSION FAILED';end if;
+end $$;
+-- No file bytes are uploaded; this metadata row is rolled back with the fixtures.
+insert into storage.objects(bucket_id,name) values('np-community-private','community-fixture-metadata.txt');
+set local role anon;
+do $$ declare failed boolean; n integer;begin
+ select count(*) into n from public.np_chat_signals;if n<5 then raise exception 'NOTIFICATION ACCESS FAILED';end if;
+ failed:=false;begin perform 1 from public.np_chat_messages;exception when insufficient_privilege then failed:=true;end;if not failed then raise exception 'ANONYMOUS MESSAGE ACCESS';end if;
+ failed:=false;begin perform public.np_chat_command('{}','bootstrap');exception when insufficient_privilege then failed:=true;end;if not failed then raise exception 'ANONYMOUS RPC ACCESS';end if;
+ select count(*) into n from storage.objects where bucket_id='np-community-private';if n<>0 then raise exception 'ANONYMOUS PRIVATE STORAGE ACCESS';end if;
+ failed:=false;begin insert into storage.objects(bucket_id,name) values('np-community-private','anon-fixture.txt');exception when insufficient_privilege then failed:=true;end;if not failed then raise exception 'ANONYMOUS PRIVATE STORAGE WRITE';end if;
+end $$;
+reset role;
+rollback;
+select 'PASS: rules, identity-scoped rooms/files, idempotency, rate limit, replies, reactions, search, pins, edit, reports, room locks, blocks, mute, suspension, staff roles, anonymous RLS and private storage' as community_validation;

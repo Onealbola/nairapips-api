@@ -1,0 +1,54 @@
+import io,json,base64,unittest
+from flask import Flask,jsonify
+from PIL import Image
+from community_api import install,clean_upload,ChatError,public_key
+from werkzeug.datastructures import FileStorage
+class Store:
+ def __init__(self):self.calls=[];self.inactive=False
+ def trader(self,tid):
+  if self.inactive:raise ChatError('Inactive',401)
+  return {'id':tid,'name':'Fixture Trader','status':'active'}
+ def command(self,actor,op,data=None):
+  self.calls.append((actor,op,data))
+  if op=='bootstrap':return {'actor':actor,'member':{'rules_version':1},'rooms':[]}
+  if op=='file':return {'path':'private.webp','name':'image.webp','mime':'image/webp'}
+  if op in {'reserve_file','file_ready'}:return {'id':'7d3c155d-a022-47d6-b116-08378d3ee610','name':'image.webp','mime':'image/webp','bytes':32}
+  return {'updated':True}
+ def signed_file(self,path):return 'https://storage.invalid/object/sign/private?token=fixture'
+ def upload(self,*args):self.uploaded=args
+class CommunityApiTests(unittest.TestCase):
+ def setUp(self):
+  self.app=Flask(__name__);self.store=Store();self.staff=None;self.tid='0ea238b1-e75d-439b-a6c1-674002c23309'
+  self.ns={'requests':None,'SUPABASE_URL':'https://database.invalid','SUPABASE_KEY':'service_secret','_request_admin_auth':lambda:self.staff,'_require_admin':lambda:(self.staff,None),'_request_trader_auth_token':lambda:'signed-fixture','_trader_id_from_auth_token':lambda x:self.tid}
+  install(self.app,self.ns,self.store);self.c=self.app.test_client()
+ def test_identity_from_session_only(self):
+  r=self.c.post('/community/action',json={'action':'send','room_id':'x','author':'staff:owner','staff':True,'actor':{'manage':True}});self.assertEqual(r.status_code,200)
+  who,op,data=self.store.calls[-1];self.assertEqual(who['subject'],'trader:'+self.tid);self.assertFalse(who['staff']);self.assertFalse(who['manage'])
+ def test_unauthenticated_and_inactive(self):
+  self.tid='';self.assertEqual(self.c.get('/community/bootstrap').status_code,401);self.tid='real';self.store.inactive=True;self.assertEqual(self.c.get('/community/bootstrap').status_code,401)
+ def test_staff_levels(self):
+  self.staff={'id':'1','name':'Staff','role':'staff','permissions':{}}
+  self.assertEqual(self.c.get('/community/bootstrap').status_code,403)
+  self.staff['permissions']={'community':'view'};self.assertEqual(self.c.get('/community/bootstrap').status_code,200)
+  self.assertEqual(self.c.post('/community/action',json={'action':'send'}).status_code,403)
+  self.assertEqual(self.c.post('/community/action',json={'action':'read'}).status_code,200)
+  self.staff['permissions']['community']='edit';self.assertEqual(self.c.post('/community/action',json={'action':'moderate'}).status_code,403)
+  self.staff['permissions']['community']='manage';self.assertEqual(self.c.post('/community/action',json={'action':'moderate','target':'trader:x'}).status_code,200)
+ def test_own_scope_history_and_signing(self):
+  self.assertEqual(self.c.get('/community/history?room_id=notuuid').status_code,400)
+  rid='ec05f05a-668c-4a52-9290-3386d8bc0730';self.assertEqual(self.c.get('/community/history?room_id='+rid+'&read=1').status_code,200);self.assertTrue(self.store.calls[-1][2]['mark_read'])
+  r=self.c.get('/community/file/7d3c155d-a022-47d6-b116-08378d3ee610');self.assertEqual(r.status_code,200);self.assertEqual(self.store.calls[-1][1],'file');self.assertIn('&download=',r.json['data']['url'])
+ def test_no_service_key_in_bootstrap(self):
+  self.assertEqual(self.c.get('/community/bootstrap').json['data']['realtime']['key'],'')
+  token='header.'+base64.urlsafe_b64encode(json.dumps({'role':'anon'}).encode()).decode().rstrip('=')+'.signature';self.assertEqual(public_key(token),token)
+  secret='header.'+base64.urlsafe_b64encode(json.dumps({'role':'service_role'}).encode()).decode().rstrip('=')+'.signature';self.assertEqual(public_key(secret),'')
+ def test_supported_image_reencoding(self):
+  image=io.BytesIO();Image.new('RGB',(200,100),'gold').save(image,'PNG');image.seek(0)
+  name,mime,data=clean_upload(FileStorage(stream=image,filename='photo.png'));self.assertEqual(mime,'image/webp');self.assertEqual(name,'photo.webp')
+  with Image.open(io.BytesIO(data)) as im:self.assertEqual(im.format,'WEBP')
+ def test_bad_file_and_input(self):
+  for name,data in [('bad.svg',b'<svg/>'),('bad.png',b'fake'),('bad.txt',b'bad\x00body'),('bad.exe',b'MZ'),('bad.pdf',b'not a pdf')]:
+   with self.subTest(name=name):
+    with self.assertRaises(ChatError):clean_upload(FileStorage(stream=io.BytesIO(data),filename=name))
+  self.assertEqual(self.c.post('/community/action',json=[]).status_code,400);self.assertEqual(self.c.post('/community/action',json={'action':'reserve_file'}).status_code,400)
+if __name__=='__main__':unittest.main()
