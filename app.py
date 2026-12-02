@@ -340,42 +340,48 @@ def _np_plan_payout_split_for_account(account, trader=None, request_payload=None
 #   np_cache_stats()                    - introspection
 _NP_READ_CACHE = {}
 _NP_READ_CACHE_LOCKS = {}
+_NP_READ_FAILURES = {}
+_NP_READ_FAILURE_COOLDOWN = 15
+
+class CachedReadUnavailable(RuntimeError):
+    def __init__(self, retry_after):
+        super().__init__("Database read is temporarily unavailable; retry shortly")
+        self.retry_after = max(1, int(retry_after))
+
 def _np_cache_lock_for(key):
     lock = _NP_READ_CACHE_LOCKS.get(key)
-    if lock is not None:
-        return lock
-    lock = __import__("threading").Lock()
-    _NP_READ_CACHE_LOCKS[key] = lock
+    if lock is None:
+        lock = __import__("threading").Lock()
+        _NP_READ_CACHE_LOCKS[key] = lock
     return lock
+
 def np_cached_read(key, ttl, fetch_fn):
-    """Read `key` from cache. On miss, call fetch_fn(), cache for `ttl` seconds.
-    If another thread is already fetching the same key, block on its lock and
-    return the result it produces. This prevents cache stampede on a cold key."""
-    import threading as _thr
-    now = time.time()
+    """Coalesce reads, including failures, so an outage cannot cause a retry storm."""
     entry = _NP_READ_CACHE.get(key)
-    if entry is not None:
-        value, expires_at = entry
-        if expires_at > now:
-            return value
-    lock = _np_cache_lock_for(key)
-    with lock:
+    if entry is not None and entry[1] > time.time():
+        return entry[0]
+    with _np_cache_lock_for(key):
         entry = _NP_READ_CACHE.get(key)
-        if entry is not None:
-            value, expires_at = entry
-            if expires_at > time.time():
-                return value
+        if entry is not None and entry[1] > time.time():
+            return entry[0]
+        until = _NP_READ_FAILURES.get(key, 0)
+        if until > time.monotonic():
+            raise CachedReadUnavailable(__import__('math').ceil(until-time.monotonic()))
         try:
             value = fetch_fn()
         except Exception as exc:
-            print(f"NP CACHE miss-then-error key={key}: {exc}")
+            _NP_READ_FAILURES[key] = time.monotonic() + _NP_READ_FAILURE_COOLDOWN
+            print(f"NP CACHE read failed key={key} type={type(exc).__name__}; cooling down")
             raise
+        _NP_READ_FAILURES.pop(key, None)
         _NP_READ_CACHE[key] = (value, time.time() + ttl)
         return value
+
 def np_invalidate(*keys):
-    """Invalidate one or more cache keys. Safe to call from any thread."""
-    for k in keys:
-        _NP_READ_CACHE.pop(k, None)
+    """A confirmed write can invalidate both a cached read and its cooldown."""
+    for key in keys:
+        _NP_READ_CACHE.pop(key, None)
+        _NP_READ_FAILURES.pop(key, None)
 def np_cache_stats():
     """Return (count, total_keys) for diagnostics."""
     return {"entries": len(_NP_READ_CACHE), "keys": list(_NP_READ_CACHE.keys())[:50]}

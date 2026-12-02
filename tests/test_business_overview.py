@@ -79,7 +79,7 @@ class OverviewTests(unittest.TestCase):
         register_business_overview(app,transport,'https://db.invalid','fixture',auth)
         client=app.test_client();self.assertEqual(client.get('/admin/business_overview').status_code,401);transport.get.assert_not_called()
         allowed[0]=True
-        with patch('business_overview.read_sources', return_value={'customers':[]}):
+        with patch('business_overview.READ_FAILURE_COOLDOWN_SECONDS',0),patch('business_overview.read_sources', return_value={'customers':[]}):
             r=client.get('/admin/business_overview?fresh=1');self.assertEqual(r.status_code,503);self.assertNotIn('data',r.json)
         with patch('business_overview.read_sources', return_value=fixture()):
             r=client.get('/admin/business_overview?fresh=1');self.assertEqual(r.status_code,200);self.assertEqual(r.headers['Cache-Control'],'no-store')
@@ -94,8 +94,20 @@ class OverviewTests(unittest.TestCase):
         self.assertEqual(response.json['code'],'OVERVIEW_READ_TIMEOUT')
         self.assertNotIn('data',response.json)
         self.assertNotIn('private diagnostic',response.get_data(as_text=True))
-        self.assertEqual(response.headers['Retry-After'],'2')
+        self.assertEqual(response.headers['Retry-After'],'20')
         self.assertIn('no-store',response.headers['Cache-Control'])
+
+    def test_manual_refresh_cannot_bypass_failed_read_cooldown(self):
+        app=Flask(__name__);register_business_overview(app,Mock(),'https://fixture.invalid','fixture',lambda:({'id':'owner'},None))
+        client=app.test_client()
+        with patch('business_overview.monotonic',return_value=100),patch('business_overview.read_sources',side_effect=TimeoutError()) as read:
+            self.assertEqual(client.get('/admin/business_overview').status_code,503)
+            for _ in range(5):
+                response=client.get('/admin/business_overview?fresh=1')
+                self.assertEqual(response.status_code,503);self.assertNotIn('data',response.json);self.assertEqual(response.json['code'],'OVERVIEW_READ_COOLDOWN')
+            self.assertEqual(read.call_count,1)
+        with patch('business_overview.monotonic',return_value=121),patch('business_overview.read_sources',return_value=fixture()):
+            self.assertEqual(client.get('/admin/business_overview?fresh=1').status_code,200)
 
     def test_all_pages_and_exact_live_identity_without_credentials_in_payload(self):
         from business_overview import read_sources

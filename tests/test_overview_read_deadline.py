@@ -34,6 +34,23 @@ class ReadDeadlineTests(unittest.TestCase):
         result = overview.read_sources(Transport(), 'https://example.invalid', 'test')
         self.assertEqual(result['customers'], [])
 
+    def test_one_failed_source_does_not_wait_for_other_slow_reads(self):
+        release=Event()
+        class Transport:
+            def get(self,url,**kwargs):
+                if url.endswith('/traders'):raise TimeoutError('failed source')
+                release.wait(2)
+                class Response:
+                    def raise_for_status(self):pass
+                    def json(self):return []
+                return Response()
+        try:
+            started=monotonic()
+            with self.assertRaises(TimeoutError):overview.read_sources(Transport(),'https://fixture.invalid','fixture')
+            self.assertLess(monotonic()-started,.5)
+        finally:
+            release.set();overview.wait(overview._reader_pending,timeout=3)
+
     def test_netrc_is_loaded_before_importing_threaded_dependencies(self):
         tree = ast.parse(Path('app.py').read_text())
         imports = [alias.name for node in tree.body if isinstance(node, ast.Import) for alias in node.names]

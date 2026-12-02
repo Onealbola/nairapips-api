@@ -1,6 +1,6 @@
 """Read-only business overview: complete paged reads, explicit units and drilldowns."""
 from collections import defaultdict
-from concurrent.futures import ThreadPoolExecutor, wait
+from concurrent.futures import ThreadPoolExecutor, wait, FIRST_EXCEPTION
 from threading import Lock
 from time import monotonic
 import gzip
@@ -12,6 +12,7 @@ from flask import jsonify, request
 RELEASE = 'business-overview-truth-2026-10-22'
 TZ = ZoneInfo('Africa/Lagos')
 READ_DEADLINE_SECONDS = 14
+READ_FAILURE_COOLDOWN_SECONDS = 20
 _reader_pool = ThreadPoolExecutor(max_workers=4, thread_name_prefix='overview-read')
 _reader_lock = Lock()
 _reader_pending = set()
@@ -301,7 +302,12 @@ def read_sources(transport, url, key):
             raise TimeoutError('Previous complete read is still finishing')
         futures = [_reader_pool.submit(read, item) for item in FIELDS.items()]
         _reader_pending = set(futures)
-    _, unfinished = wait(futures, timeout=max(0, deadline - monotonic()))
+    _, unfinished = wait(futures, timeout=max(0, deadline - monotonic()), return_when=FIRST_EXCEPTION)
+    failed = next((f for f in futures if f.done() and not f.cancelled() and f.exception() is not None), None)
+    if failed is not None:
+        for future in unfinished:
+            future.cancel()
+        failed.result()
     if unfinished:
         for future in unfinished:
             future.cancel()
@@ -325,7 +331,10 @@ def read_sources(transport, url, key):
 
 def register_business_overview(app, transport, url, key, require_admin):
     cached = [None, 0.0]
+    retry_until = [0.0]
     lock = Lock()
+    class CoolingDown(TimeoutError):
+        pass
     @app.get('/business_overview_version')
     def business_overview_version():
         return jsonify(success=True, release=RELEASE, refresh_seconds=30, read_only=True, read_deadline_seconds=READ_DEADLINE_SECONDS)
@@ -343,9 +352,16 @@ def register_business_overview(app, transport, url, key, require_admin):
                 raise TimeoutError('A full overview refresh is already running')
             try:
                 if cached[0] is None or monotonic() - cached[1] > 5 or request.args.get('fresh') == '1':
-                    source = read_sources(transport, url, key)
-                    data = build_overview(source, period)
+                    if monotonic() < retry_until[0]:
+                        raise CoolingDown('The previous complete read failed; wait before retrying')
+                    try:
+                        source = read_sources(transport, url, key)
+                        data = build_overview(source, period)
+                    except Exception:
+                        retry_until[0] = monotonic() + READ_FAILURE_COOLDOWN_SECONDS
+                        raise
                     cached[:] = [source, monotonic()]
+                    retry_until[0] = 0.0
                 else:
                     data = build_overview(cached[0], period)
             finally:
@@ -358,11 +374,12 @@ def register_business_overview(app, transport, url, key, require_admin):
                 result.headers['Vary'] = 'Accept-Encoding'
             return result
         except Exception as exc:
-            code='OVERVIEW_READ_TIMEOUT' if isinstance(exc,TimeoutError) else 'OVERVIEW_READ_FAILED'
+            code='OVERVIEW_READ_COOLDOWN' if isinstance(exc,CoolingDown) else 'OVERVIEW_READ_TIMEOUT' if isinstance(exc,TimeoutError) else 'OVERVIEW_READ_FAILED'
             # Operational type only: never log customer records or credentials.
-            app.logger.warning('Business overview refresh failed: %s (%s)',code,type(exc).__name__)
+            if not isinstance(exc, CoolingDown):
+                app.logger.warning('Business overview refresh failed: %s (%s)',code,type(exc).__name__)
             response=jsonify(success=False, code=code, error='The complete business snapshot could not be verified. No estimated or partial totals are shown.')
             response.status_code=503
             response.headers['Cache-Control']='no-store'
-            response.headers['Retry-After']='2'
+            response.headers['Retry-After']=str(max(2,__import__('math').ceil(retry_until[0]-monotonic())))
             return response
