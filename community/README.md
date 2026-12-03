@@ -173,3 +173,14 @@ and form, while one-argument showModal(html) calls retain their original behavio
 Narrow modal grids collapse to one column with full-span sections, keeping MT5
 and promotion form controls inside the dialog. The audit verifies these entry
 forms without submitting or changing any live data.
+
+Sales Outcomes also receives `sales-live-finance.js` through the existing hosted
+admin loader. Its Paid Today and payment-date period totals are independent of
+the selected sold-date purchase cohort. Each cash total reconciles to unique paid
+payment records; the drilldown shows those records. Cohort lifecycle counts and
+lifetime payouts remain scoped to the selected purchases and are labeled clearly.
+The existing 30-second refresh is retained; returning to the tab or a confirmed
+payout response also requests fresh complete records. Failed reads retain the
+marked previous snapshot instead of inventing zeros. No payout/approval state is
+modified by the reporting code. The read-only model includes excluded-record and
+exact-owner checks, explicit-zero amounts and legacy payout_amount fallback.

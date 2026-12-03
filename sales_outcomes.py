@@ -1,4 +1,4 @@
-"""Read-only purchase cohort analytics. No lifecycle changes or notifications."""
+"""Read-only purchase outcomes plus independent cash totals by actual payment date."""
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 from collections import defaultdict
@@ -129,12 +129,52 @@ def current_position(purchase, journey, paid_accounts):
     return next(iter(stages)) if stages else 'no_open_account'
 
 
-def build_report(purchases, accounts, start, end, payouts=None):
+def excluded_record(row):
+    return any(row.get(key) is True or str(row.get(key) or '').strip().lower() in {'true','1'} for key in ('mark_as_test','excluded_from_revenue'))
+
+
+def paid_amount(row):
+    # The finance ledger's recorded disbursement takes precedence; explicit zero is valid.
+    for key in ('amount','payout_amount','profit_share_amount','available_payout'):
+        value=row.get(key)
+        if value is not None and value!='':
+            try:
+                result=Decimal(str(value))
+            except (InvalidOperation,ValueError,TypeError):
+                raise ValueError('Invalid paid payout amount')
+            if not result.is_finite() or result<0:raise ValueError('Invalid paid payout amount')
+            return result
+    raise ValueError('Paid payout amount is missing')
+
+
+def build_cash_flow(payouts, start, end, now):
+    records=[];seen=set();undated=0
+    for payout in payouts:
+        identity=str(payout.get('id') or '')
+        if not identity or identity in seen or excluded_record(payout) or str(payout.get('status') or '').strip().lower()!='paid':continue
+        seen.add(identity);value=paid_amount(payout);when=_recorded_time(payout.get('paid_at'))
+        if not when:undated+=1
+        records.append(dict(id=identity,trader_id=str(payout.get('trader_id') or ''),trader_name=str(payout.get('trader_name') or ''),
+            trader_account_id=str(payout.get('trader_account_id') or payout.get('account_id') or ''),
+            mt5_login=str(payout.get('mt5_login') or ''),amount=float(value),paid_at=payout.get('paid_at'),
+            paid_date=when.astimezone(TZ).date().isoformat() if when else None))
+    def total(rows):
+        return dict(payout_amount=float(sum((Decimal(str(row['amount'])) for row in rows),Decimal('0')).quantize(Decimal('0.01'))),
+            paid_payout_count=len(rows),paid_traders=len({row['trader_id'] for row in rows if row['trader_id']}),records=rows)
+    day=now.astimezone(TZ).date().isoformat()
+    return dict(timezone='Africa/Lagos',today=dict(day=day,**total([row for row in records if row['paid_date']==day])),
+        period=dict(**{'from':start,'to':end},**total([row for row in records if (not start and not end) or row['paid_date'] and (not start or row['paid_date']>=start) and (not end or row['paid_date']<=end)])),
+        all_time=total(records),undated_paid_records=undated)
+
+
+def build_report(purchases, accounts, start, end, payouts=None, now=None):
     for value in (start, end):
         if value:
             datetime.strptime(value, "%Y-%m-%d")
     if start and end and start > end:
         raise ValueError("Start date must be on or before end date")
+    generated=now or datetime.now(TZ)
+    cash_flow=build_cash_flow(payouts or [],start,end,generated)
     linked = defaultdict(list)
     from assignment_corrections import voided
     accounts = [a for a in accounts if not voided(a)]
@@ -156,30 +196,25 @@ def build_report(purchases, accounts, start, end, payouts=None):
         if not payout_id or payout_id in paid_seen:
             continue
         paid_seen.add(payout_id)
-        if str(payout.get("status") or "").strip().lower() != "paid":
+        if excluded_record(payout) or str(payout.get("status") or "").strip().lower() != "paid":
             continue
         account_id = str(payout.get("trader_account_id") or payout.get("account_id") or "")
         account = by_id.get(account_id)
         if not account or str(payout.get("trader_id") or "") != str(account.get("trader_id") or ""):
             unlinked_paid += 1
             continue
-        try:
-            amount = Decimal(str(payout.get("amount") or 0))
-        except (InvalidOperation, ValueError):
-            raise ValueError("Invalid paid payout amount")
-        if not amount.is_finite() or amount < 0:
-            raise ValueError("Invalid paid payout amount")
+        amount = paid_amount(payout)
         paid_by_account[account_id].append((payout_id, amount))
         paid_when = _recorded_time(payout.get("paid_at"))
         if paid_when:
             paid_times[(account_id, str(payout.get("trader_id") or ""))].append(paid_when)
     paid_accounts={str(p.get('trader_account_id') or p.get('account_id')) for p in payouts or []
                    if (str(p.get('status') or '').lower()=='paid' or p.get('paid_at'))
-                   and str(p.get('trader_id') or '')==str(by_id.get(str(p.get('trader_account_id') or p.get('account_id')),{}).get('trader_id') or '')}
+                   and not excluded_record(p) and str(p.get('trader_id') or '')==str(by_id.get(str(p.get('trader_account_id') or p.get('account_id')),{}).get('trader_id') or '')}
     rows, seen, undated = [], set(), 0
     for p in purchases:
         pid = str(p.get("id") or "")
-        if not pid or pid in seen:
+        if not pid or pid in seen or excluded_record(p):
             continue
         seen.add(pid)
         status = str(p.get("status") or "").lower()
@@ -197,7 +232,7 @@ def build_report(purchases, accounts, start, end, payouts=None):
             continue
         if (start and day < start) or (end and day > end):
             continue
-        journey = list(linked.get(pid, []))
+        journey = [a for a in linked.get(pid, []) if str(a.get("trader_id") or "")==str(p.get("trader_id") or "")]
         mirror = by_id.get(str(p.get("trader_account_id") or ""))
         if mirror and mirror not in journey and str(mirror.get("trader_id") or "") == str(p.get("trader_id") or "") and not (mirror.get("purchase_id") and str(mirror["purchase_id"]) != pid):
             journey.append(mirror)
@@ -260,4 +295,4 @@ def build_report(purchases, accounts, start, end, payouts=None):
     plans = defaultdict(list)
     for row in rows:
         plans[row["plan"]].append(row)
-    return {"success": True, "generated_at": datetime.now(TZ).isoformat(), "from": start, "to": end, "timezone": "Africa/Lagos", "summary": totals(rows), "outcome_labels": OUTCOMES, "plans": [{"plan": name, **totals(group)} for name, group in sorted(plans.items())], "rows": sorted(rows, key=lambda r: (r["sale_date"], r["purchase_id"]), reverse=True), "undated_sales_excluded": undated, "unlinked_paid_records": unlinked_paid, "definition": "Still in Phase 1 / Still Funded count purchases with a recorded open account in that stage now, including payout holds. Archived, closed, breached, passed evaluation and already-paid accounts are excluded; conflicting open stages require review. Approved original purchases by transaction date. Milestones cover their linked account history up to now; passed means at least one evaluation phase passed. Phase 1 and Phase 2 breach counts are distinct purchases with any recorded breach in the named evaluation stage; repeat accounts count once per stage, funded breaches are excluded, and stage totals may overlap. Counts overlap: a funded trader can receive payouts and later breach. Collected payouts are records marked paid, linked by exact account and owner; pending/approved requests are excluded. Amounts cover payments up to now for the selected sales cohort, not payments made only within the sale dates. Resets are excluded as new sales."}
+    return {"success": True, "generated_at": generated.isoformat(), "cash_flow":cash_flow, "from": start, "to": end, "timezone": "Africa/Lagos", "summary": totals(rows), "outcome_labels": OUTCOMES, "plans": [{"plan": name, **totals(group)} for name, group in sorted(plans.items())], "rows": sorted(rows, key=lambda r: (r["sale_date"], r["purchase_id"]), reverse=True), "undated_sales_excluded": undated, "unlinked_paid_records": unlinked_paid, "definition": "Still in Phase 1 / Still Funded count purchases with a recorded open account in that stage now, including payout holds. Archived, closed, breached, passed evaluation and already-paid accounts are excluded; conflicting open stages require review. Approved original purchases by transaction date. Milestones cover their linked account history up to now; passed means at least one evaluation phase passed. Phase 1 and Phase 2 breach counts are distinct purchases with any recorded breach in the named evaluation stage; repeat accounts count once per stage, funded breaches are excluded, and stage totals may overlap. Counts overlap: a funded trader can receive payouts and later breach. Collected payouts are records marked paid, linked by exact account and owner; pending/approved requests are excluded. Amounts cover payments up to now for the selected sales cohort, not payments made only within the sale dates. Resets are excluded as new sales. cash_flow separately reports actual paid records by paid_at in Africa/Lagos, independent of the original purchase date; test/excluded records are omitted."}
