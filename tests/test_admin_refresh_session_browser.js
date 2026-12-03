@@ -4,13 +4,22 @@ const fs=require('fs'),path=require('path'),assert=require('assert');
 (async()=>{
  const browser=await chromium.launch({executablePath:'/usr/bin/chromium',headless:true,args:['--no-sandbox']});
  try{
-  for(const file of ['admin_clean.html','admin_clean_cpanel.html']){
-   const html=fs.readFileSync(path.join(__dirname,'../website-downloads',file),'utf8');
+  for(const file of ['admin_clean.html','admin_clean_cpanel.html','split-legacy']){
+   let html=fs.readFileSync(path.join(__dirname,'../website-downloads',file==='split-legacy'?'admin_clean_cpanel.html':file),'utf8');
+   const scripts=new Map();
+   if(file==='split-legacy'){
+    // Reproduce the deployed split package's eager catalog request before UI boot.
+    html=html.replace("if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',npLoadStaffModuleCatalog,{once:true});else npLoadStaffModuleCatalog();",'npLoadStaffModuleCatalog();').replace('function npLoadStaffModuleCatalog(){if(!SESSION.admin||!SESSION.token)return;','function npLoadStaffModuleCatalog(){');
+    html=html.replace(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi,(all,attrs,code)=>{if(!code.trim()||/type\s*=/.test(attrs))return all;const name='/split-'+scripts.size+'.js';scripts.set(name,code);return '<script'+attrs+' src="'+name+'"></script>'});
+   }
    for(const recoveryOnly of [false,true]){
     const page=await browser.newPage();const errors=[];page.on('pageerror',e=>errors.push(e.message));
     await page.route('**/*',route=>{
      const url=new URL(route.request().url());
+     if(scripts.has(url.pathname))return route.fulfill({contentType:'application/javascript',body:scripts.get(url.pathname)});
+     if(url.pathname==='/public/community-workspace.js')return route.fulfill({contentType:'application/javascript',body:fs.readFileSync(path.join(__dirname,'../website-downloads/admin-session-boot.js'),'utf8')});
      if(url.hostname==='panel.test')return route.fulfill({contentType:'text/html',body:url.pathname==='/setup'?'<!doctype html><title>Setup</title>':html});
+     if(url.pathname==='/admin/auth_check'||(url.pathname.startsWith('/admin/')&&!route.request().headers().authorization))return route.fulfill({status:401,contentType:'application/json',body:JSON.stringify({success:false,error:'Admin authentication is required'})});
      return route.fulfill({status:503,contentType:'application/json',body:JSON.stringify({success:false,error:'Temporary outage'})});
     });
     await page.goto('https://panel.test/setup');
@@ -30,9 +39,17 @@ const fs=require('fs'),path=require('path'),assert=require('assert');
     await page.evaluate(()=>logout());
     assert.equal(await page.locator('#li-user').count(),1);
     assert.equal(await page.evaluate(()=>sessionStorage.getItem('nairapips_admin_session')||localStorage.getItem('nairapips_admin_session_recovery')),null);
+    await page.reload({waitUntil:'load'});
+    assert.equal(await page.locator('#li-user').count(),1,'Explicit sign-out must survive refresh');
+    await page.evaluate(()=>{
+     SESSION.admin={id:'fixture',role:'super_admin'};SESSION.token='expired-fixture';npSaveAdminSession();
+     return api('/admin/auth_check').catch(()=>{});
+    });
+    await page.waitForFunction(()=>!SESSION.token);
+    assert.equal(await page.evaluate(()=>sessionStorage.getItem('nairapips_admin_session')||localStorage.getItem('nairapips_admin_session_recovery')),null,'Confirmed rejection must clear expired credentials');
     await page.close();
    }
   }
-  console.log('PASS: both admin files retain sessions across cache-disabled reloads, storage recovery and backend outages; explicit sign-out clears both stores.');
+  console.log('PASS: full and legacy split admin files retain sessions across cache-disabled reloads, storage recovery and backend outages; explicit sign-out clears both stores.');
  }finally{await browser.close();}
 })().catch(e=>{console.error(e);process.exit(1)});

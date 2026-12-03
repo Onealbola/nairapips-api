@@ -13,6 +13,7 @@ class PanelDeliveryTests(unittest.TestCase):
         self.assertIn(b'2026-11-30-all-modules',response.data)
         self.assertIn(b'np-admin-ledger',response.data)
         self.assertIn(b'NP_SALES_FINANCE_RELEASE',response.data)
+        self.assertLess(response.data.index(b'NP_ADMIN_SESSION_BOOT_RELEASE'),response.data.index(b'NP_ADMIN_PURCHASE_LAYOUT'))
         self.assertIn(b'NP_COMMUNITY_RELEASE',response.data)
         self.assertLess(response.data.index(b'NP_ADMIN_PURCHASE_LAYOUT'),response.data.index(b'NP_COMMUNITY_RELEASE'))
 

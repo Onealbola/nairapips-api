@@ -184,3 +184,5 @@ payout response also requests fresh complete records. Failed reads retain the
 marked previous snapshot instead of inventing zeros. No payout/approval state is
 modified by the reporting code. The read-only model includes excluded-record and
 exact-owner checks, explicit-zero amounts and legacy payout_amount fallback.
+
+Admin refresh boot (2026-12-03): the hosted workspace restores the existing saved token before later split scripts issue staff catalog reads; normal UI boot still waits for DOMContentLoaded. Canonical catalog reads now wait for that boot. No token lifetime or backend authorization is changed.
