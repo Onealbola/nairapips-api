@@ -33,11 +33,21 @@ const fs=require('fs'),path=require('path'),assert=require('assert');
     for(let i=0;i<3;i++){
      await page.waitForFunction(()=>document.querySelector('.app')&&!document.querySelector('#li-user'));
      assert.equal(await page.evaluate(()=>JSON.parse(sessionStorage.getItem('nairapips_admin_session')).token),'fixture-token');
-     if(i<2)await page.reload({waitUntil:'load'});
+     const target=i%2?'mt5pool':'salesOutcomes';
+     await page.evaluate(target=>setMod(target),target);
+     assert.equal(await page.evaluate(()=>SESSION.currentMod),target);
+     await page.reload({waitUntil:'load'});
+     await page.waitForFunction(target=>SESSION.currentMod===target,target);
+     assert.equal(await page.evaluate(()=>JSON.parse(sessionStorage.getItem('nairapips_admin_workspace_location')).module),target);
     }
+    await page.addInitScript(()=>sessionStorage.setItem('nairapips_admin_workspace_location',JSON.stringify({admin_id:'another-staff',module:'payouts'})));
+    await page.reload({waitUntil:'load'});
+    await page.waitForFunction(()=>SESSION.admin&&document.querySelector('.app'));
+    assert.equal(await page.evaluate(()=>SESSION.currentMod),'overview','Another staff identity must not inherit workspace location');
     assert.deepEqual(errors,[]);
     await page.evaluate(()=>logout());
     assert.equal(await page.locator('#li-user').count(),1);
+    assert.equal(await page.evaluate(()=>sessionStorage.getItem('nairapips_admin_workspace_location')),null,'Sign-out clears the prior staff workspace');
     assert.equal(await page.evaluate(()=>sessionStorage.getItem('nairapips_admin_session')||localStorage.getItem('nairapips_admin_session_recovery')),null);
     await page.reload({waitUntil:'load'});
     assert.equal(await page.locator('#li-user').count(),1,'Explicit sign-out must survive refresh');
@@ -50,6 +60,6 @@ const fs=require('fs'),path=require('path'),assert=require('assert');
     await page.close();
    }
   }
-  console.log('PASS: full and legacy split admin files retain sessions across cache-disabled reloads, storage recovery and backend outages; explicit sign-out clears both stores.');
+  console.log('PASS: full and legacy split admin files retain login and active modules across cache-disabled reloads, storage recovery and backend outages; workspace stays tab/identity scoped; explicit sign-out clears both stores.');
  }finally{await browser.close();}
 })().catch(e=>{console.error(e);process.exit(1)});
