@@ -188,3 +188,5 @@ exact-owner checks, explicit-zero amounts and legacy payout_amount fallback.
 Admin refresh boot (2026-12-03): the hosted workspace restores the existing saved token before later split scripts issue staff catalog reads; normal UI boot still waits for DOMContentLoaded. Canonical catalog reads now wait for that boot. No token lifetime or backend authorization is changed.
 
 Admin module restore (2026-12-03): the hosted boot script saves the active module in sessionStorage per tab and staff identity, restores it before UI boot, and lets existing navigation permissions choose any required fallback. Sign-out/authentication rejection clears the saved workspace location. Unsaved forms are not persisted.
+
+Admin module URL restore: navigation writes `np_module` with history.replaceState (no page reload). A refresh restores this explicit destination before UI boot even if workspace storage is missing. Existing access checks still determine whether it can open; logout removes the destination.

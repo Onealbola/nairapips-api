@@ -17,7 +17,7 @@ const fs=require('fs'),path=require('path'),assert=require('assert');
     await page.route('**/*',route=>{
      const url=new URL(route.request().url());
      if(scripts.has(url.pathname))return route.fulfill({contentType:'application/javascript',body:scripts.get(url.pathname)});
-     if(url.pathname==='/public/community-workspace.js')return route.fulfill({contentType:'application/javascript',body:fs.readFileSync(path.join(__dirname,'../website-downloads/admin-session-boot.js'),'utf8')});
+     if(url.pathname==='/public/community-workspace.js')return route.fulfill({contentType:'application/javascript',body:['admin-session-boot.js','admin-layout.js','sales-live-finance.js','community.js'].map(f=>fs.readFileSync(path.join(__dirname,'../website-downloads',f),'utf8')).join('\n')});
      if(url.hostname==='panel.test')return route.fulfill({contentType:'text/html',body:url.pathname==='/setup'?'<!doctype html><title>Setup</title>':html});
      if(url.pathname==='/admin/auth_check'||(url.pathname.startsWith('/admin/')&&!route.request().headers().authorization))return route.fulfill({status:401,contentType:'application/json',body:JSON.stringify({success:false,error:'Admin authentication is required'})});
      return route.fulfill({status:503,contentType:'application/json',body:JSON.stringify({success:false,error:'Temporary outage'})});
@@ -36,10 +36,13 @@ const fs=require('fs'),path=require('path'),assert=require('assert');
      const target=i%2?'mt5pool':'salesOutcomes';
      await page.evaluate(target=>setMod(target),target);
      assert.equal(await page.evaluate(()=>SESSION.currentMod),target);
+     assert.equal(new URL(page.url()).searchParams.get('np_module'),target);
+     if(i===0)await page.addInitScript(()=>sessionStorage.removeItem('nairapips_admin_workspace_location'));
      await page.reload({waitUntil:'load'});
      await page.waitForFunction(target=>SESSION.currentMod===target,target);
      assert.equal(await page.evaluate(()=>JSON.parse(sessionStorage.getItem('nairapips_admin_workspace_location')).module),target);
     }
+    await page.evaluate(()=>history.replaceState(null,'','/admin'));
     await page.addInitScript(()=>sessionStorage.setItem('nairapips_admin_workspace_location',JSON.stringify({admin_id:'another-staff',module:'payouts'})));
     await page.reload({waitUntil:'load'});
     await page.waitForFunction(()=>SESSION.admin&&document.querySelector('.app'));
