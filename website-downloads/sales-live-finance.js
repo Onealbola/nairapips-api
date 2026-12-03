@@ -2,7 +2,7 @@
 (function(){
 'use strict';
 if(typeof npSalesScopedReportV224!=='function'||window.NP_SALES_FINANCE_RELEASE)return;
-window.NP_SALES_FINANCE_RELEASE='2026-12-03-date-shortcuts';
+window.NP_SALES_FINANCE_RELEASE='2026-12-03-yesterday';
 const key=()=>typeof SESSION==='undefined'?'':String(SESSION.token||'')+'|'+String(SESSION.admin?.id||'');
 const esc=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 let latest=null,frame=0,opened=null;
@@ -29,15 +29,16 @@ function dateShortcuts(){
  const from=document.getElementById('np-sales-from'),to=document.getElementById('np-sales-to');
  if(!from||!to||document.getElementById('np-sales-date-shortcuts'))return;
  const bar=document.createElement('div');bar.id='np-sales-date-shortcuts';bar.setAttribute('aria-label','Quick report periods');bar.style.cssText='display:flex;flex-wrap:wrap;gap:8px;margin-bottom:16px';
- bar.innerHTML=['Today','This Week','This Month'].map((label,i)=>'<button type="button" class="btn btn-ghost" data-sales-period="'+i+'" style="color:#f8fafc;border:1px solid #655526">'+label+'</button>').join('');
+ bar.innerHTML=['Today','Yesterday','This Week','This Month'].map((label,i)=>'<button type="button" class="btn btn-ghost" data-sales-period="'+i+'" style="color:#f8fafc;border:1px solid #655526">'+label+'</button>').join('');
  const controls=from.closest('label')?.parentElement||from.parentElement;controls.parentElement.insertBefore(bar,controls);
  bar.onclick=event=>{
   const button=event.target.closest('[data-sales-period]');if(!button)return;
   const parts=new Intl.DateTimeFormat('en-GB',{timeZone:'Africa/Lagos',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date());
   const part=name=>parts.find(p=>p.type===name).value;
   const end=new Date(Date.UTC(Number(part('year')),Number(part('month'))-1,Number(part('day')))),start=new Date(end);
-  if(button.dataset.salesPeriod==='1')start.setUTCDate(start.getUTCDate()-((start.getUTCDay()+6)%7));
-  if(button.dataset.salesPeriod==='2')start.setUTCDate(1);
+  if(button.dataset.salesPeriod==='1'){end.setUTCDate(end.getUTCDate()-1);start.setTime(end.getTime());}
+  if(button.dataset.salesPeriod==='2')start.setUTCDate(start.getUTCDate()-((start.getUTCDay()+6)%7));
+  if(button.dataset.salesPeriod==='3')start.setUTCDate(1);
   const input=date=>String(date.getUTCDate()).padStart(2,'0')+'/'+String(date.getUTCMonth()+1).padStart(2,'0')+'/'+date.getUTCFullYear();
   from.value=input(start);to.value=input(end);
   if(typeof npSalesDatesChanged==='function')npSalesDatesChanged();
