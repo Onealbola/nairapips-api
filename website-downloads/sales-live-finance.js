@@ -2,7 +2,7 @@
 (function(){
 'use strict';
 if(typeof npSalesScopedReportV224!=='function'||window.NP_SALES_FINANCE_RELEASE)return;
-window.NP_SALES_FINANCE_RELEASE='2026-12-03-sales-payout-pair';
+window.NP_SALES_FINANCE_RELEASE='2026-12-03-date-shortcuts';
 const key=()=>typeof SESSION==='undefined'?'':String(SESSION.token||'')+'|'+String(SESSION.admin?.id||'');
 const esc=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 let latest=null,frame=0,opened=null;
@@ -25,8 +25,27 @@ function fillDetails(section,scope,scroll=false){
  details.querySelector('[data-cash-close]').onclick=()=>{details.hidden=true;opened=null;section.querySelectorAll('[data-cash-scope]').forEach(button=>button.setAttribute('aria-expanded','false'))};
  if(scroll){details.querySelector('h3').focus({preventScroll:true});details.scrollIntoView({behavior:'smooth',block:'nearest'})}
 }
+function dateShortcuts(){
+ const from=document.getElementById('np-sales-from'),to=document.getElementById('np-sales-to');
+ if(!from||!to||document.getElementById('np-sales-date-shortcuts'))return;
+ const bar=document.createElement('div');bar.id='np-sales-date-shortcuts';bar.setAttribute('aria-label','Quick report periods');bar.style.cssText='display:flex;flex-wrap:wrap;gap:8px;margin-bottom:16px';
+ bar.innerHTML=['Today','This Week','This Month'].map((label,i)=>'<button type="button" class="btn btn-ghost" data-sales-period="'+i+'" style="color:#f8fafc;border:1px solid #655526">'+label+'</button>').join('');
+ const controls=from.closest('label')?.parentElement||from.parentElement;controls.parentElement.insertBefore(bar,controls);
+ bar.onclick=event=>{
+  const button=event.target.closest('[data-sales-period]');if(!button)return;
+  const parts=new Intl.DateTimeFormat('en-GB',{timeZone:'Africa/Lagos',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date());
+  const part=name=>parts.find(p=>p.type===name).value;
+  const end=new Date(Date.UTC(Number(part('year')),Number(part('month'))-1,Number(part('day')))),start=new Date(end);
+  if(button.dataset.salesPeriod==='1')start.setUTCDate(start.getUTCDate()-((start.getUTCDay()+6)%7));
+  if(button.dataset.salesPeriod==='2')start.setUTCDate(1);
+  const input=date=>String(date.getUTCDate()).padStart(2,'0')+'/'+String(date.getUTCMonth()+1).padStart(2,'0')+'/'+date.getUTCFullYear();
+  from.value=input(start);to.value=input(end);
+  if(typeof npSalesDatesChanged==='function')npSalesDatesChanged();
+  loadSalesOutcomes();
+ };
+}
 function render(){
- frame=0;const box=document.getElementById('np-sales-result');if(!box||!box.querySelector('[data-sales-metric]'))return;
+ frame=0;dateShortcuts();const box=document.getElementById('np-sales-result');if(!box||!box.querySelector('[data-sales-metric]'))return;
  if(!latest||latest.identity!==key()){box.querySelector('#np-sales-cash-flow')?.remove();return}
  if(box.dataset.completeAt!==latest.stamp)return;
  const clarify=(metric,label,note)=>{const button=box.querySelector('[data-sales-metric="'+metric+'"]');if(!button)return;const parts=button.children;if(parts[0]&&parts[0].textContent!==label)parts[0].textContent=label;if(parts[2]&&parts[2].textContent!==note)parts[2].textContent=note};
