@@ -2,6 +2,22 @@ import json, threading, unittest
 from request_admission import RequestAdmissionMiddleware, configure_worker_capacity
 
 class AdmissionTests(unittest.TestCase):
+    def test_admin_view_token_reserved_when_account_reads_fill_ordinary_capacity(self):
+        calls=[]
+        def handler(env,start):
+            calls.append(env['PATH_INFO']);start('401 Unauthorized',[('Content-Type','application/json')]);return [b'{"error":"authentication required"}']
+        middleware=RequestAdmissionMiddleware(handler,8,reserved_paths=('/admin_bootstrap','/approve_challenge_purchase','/admin_view_trader_token'),community_capacity=1)
+        acquired=[]
+        try:
+            while middleware.slots.acquire(blocking=False):acquired.append(True)
+            statuses=[]
+            body=b''.join(middleware({'PATH_INFO':'/admin_view_trader_token','REQUEST_METHOD':'POST'},lambda status,headers:statuses.append(status)))
+            self.assertEqual(statuses,['401 Unauthorized'])
+            self.assertEqual(calls,['/admin_view_trader_token'])
+            self.assertIn(b'authentication required',body)
+        finally:
+            for _ in acquired:middleware.slots.release()
+
     def test_priority_response_closes_files_on_completion_and_client_disconnect(self):
         closed=[]
         class Response:
