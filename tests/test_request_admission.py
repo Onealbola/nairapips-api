@@ -62,8 +62,8 @@ class AdmissionTests(unittest.TestCase):
                 self.assertEqual(list(middleware({'PATH_INFO':path,'REQUEST_METHOD':'POST'},lambda *a:None)),[b'ok'])
             self.assertNotIn('/approve_challenge_purchase',calls)
         finally:release.set();first.join(3)
-    def test_shared_reads_use_five_slots_while_approval_bootstrap_and_login_remain_available(self):
-        release=threading.Event();started=[threading.Event() for _ in range(5)]
+    def test_shared_reads_use_four_slots_while_handoff_approval_bootstrap_and_login_remain_available(self):
+        release=threading.Event();started=[threading.Event() for _ in range(4)]
         def handler(env,start):
             if env.get('index') is not None:
                 started[env['index']].set();release.wait(3)
@@ -74,14 +74,14 @@ class AdmissionTests(unittest.TestCase):
         production=next(n for n in ast.walk(tree) if isinstance(n,ast.Call) and isinstance(n.func,ast.Name) and n.func.id=='_NPAdmissionV220')
         reserved=ast.literal_eval(next(k.value for k in production.keywords if k.arg=='reserved_paths'))
         app=RequestAdmissionMiddleware(handler,8,reserved_paths=reserved,community_capacity=ast.literal_eval(next(k.value for k in production.keywords if k.arg=='community_capacity')))
-        threads=[threading.Thread(target=lambda i=i:list(app({'PATH_INFO':'/trader_current_account/example','index':i},lambda *a:None))) for i in range(5)]
+        threads=[threading.Thread(target=lambda i=i:list(app({'PATH_INFO':'/trader_current_account/example','index':i},lambda *a:None))) for i in range(4)]
         try:
             for thread,event in zip(threads,started):
                 thread.start();self.assertTrue(event.wait(1))
-            self.assertEqual(app.capacity_snapshot()['ordinary_slots'],5)
+            self.assertEqual(app.capacity_snapshot()['ordinary_slots'],4)
             blocked=b''.join(app({'PATH_INFO':'/admin/finance_source'},lambda *a:None))
             self.assertFalse(json.loads(blocked)['operation_started'])
-            for path in ('/admin_bootstrap','/approve_challenge_purchase','/staff_login','/healthz/http','/community/history'):
+            for path in ('/admin_bootstrap','/approve_challenge_purchase','/admin_view_trader_token','/staff_login','/healthz/http','/community/history'):
                 self.assertEqual(list(app({'PATH_INFO':path},lambda *a:None)),[b'ok'])
         finally:
             release.set()
