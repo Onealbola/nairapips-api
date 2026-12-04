@@ -22,7 +22,7 @@ class RequestAdmissionMiddleware:
     # This small public installer performs no database work. Deliver it even
     # when ordinary business lanes are occupied, so recovery stays reachable.
     RECOVERY_DOWNLOAD_PATHS = frozenset({'/downloads/dd-timing-audit.ps1', '/downloads/dd-login-retry.ps1', '/downloads/dd-daily-history.ps1', '/downloads/dd-daily-audit.ps1', '/downloads/dd-history-session.ps1'})
-    STATIC_COMMUNITY_PATHS = frozenset({'/public/community-workspace.js','/public/community-client.js'})
+    STATIC_COMMUNITY_PATHS = frozenset({'/public/community-workspace.js','/public/community-client.js','/public/trader-catalogue.js'})
     ALLOWED_ORIGINS = frozenset({'https://nairapips.com', 'https://www.nairapips.com'})
 
     def __init__(self, application, capacity=6, reserved_paths=(), io_idle_timeout=15, community_capacity=0):

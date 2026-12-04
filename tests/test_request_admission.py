@@ -190,15 +190,27 @@ class CommunityCapacityTests(unittest.TestCase):
                 self.assertEqual(list(app({'PATH_INFO':path},lambda *a:None)),[b'ok'])
         finally:app.community_slots.release()
         self.assertEqual(list(app({'PATH_INFO':'/community/action'},lambda *a:None)),[b'ok'])
+    def test_real_trader_bundle_delivers_activities_when_database_lane_is_full(self):
+        from flask import Flask
+        from panel_delivery import register_panel_delivery
+        app=Flask(__name__);register_panel_delivery(app)
+        admission=RequestAdmissionMiddleware(app.wsgi_app,1);app.wsgi_app=admission
+        self.assertTrue(admission.slots.acquire(False))
+        try:
+            response=app.test_client().get('/public/trader-catalogue.js')
+            self.assertEqual(response.status_code,200)
+            self.assertIn(b'reset-activities-20261204-v2',response.data)
+            self.assertIn('no-store',response.headers['Cache-Control'])
+        finally:admission.slots.release()
     def test_small_worker_keeps_one_ordinary_slot(self):
         app=RequestAdmissionMiddleware(lambda *a:[b'ok'],1,community_capacity=1)
         self.assertEqual(app.capacity_snapshot()['ordinary_slots'],1)
         self.assertEqual(app.capacity_snapshot()['community_slots'],0)
-    def test_only_static_chat_assets_bypass_busy_database_capacity(self):
+    def test_only_static_workspace_assets_bypass_busy_database_capacity(self):
         app=RequestAdmissionMiddleware(lambda *a:[b'ok'],1)
         self.assertTrue(app.slots.acquire(False))
         try:
-            for path in ('/public/community-workspace.js','/public/community-client.js'):
+            for path in ('/public/community-workspace.js','/public/community-client.js','/public/trader-catalogue.js'):
                 self.assertEqual(list(app({'PATH_INFO':path,'REQUEST_METHOD':'GET'},lambda *a:None)),[b'ok'])
                 blocked=json.loads(b''.join(app({'PATH_INFO':path,'REQUEST_METHOD':'POST'},lambda *a:None)))
                 self.assertFalse(blocked['operation_started'])
