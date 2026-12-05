@@ -15,9 +15,17 @@ await page.evaluate(()=>{
 });
 for(const tab of ['accounts','mt5vault']){
  await page.evaluate(tab=>{SESSION.currentTab=tab;renderApp()},tab);const root=page.locator('.np-account-ledger');await root.waitFor();
+ assert(await root.locator('.np-ledger-group').count()>0,'Separate current accounts from history');
+ await root.locator('[data-np-row-stage]').selectOption('funded');
+ for(const row of await root.locator('.np-ledger-summary .np-ledger-meta').allTextContents())assert(row.includes('FUNDED'));
+ await root.locator('[data-np-row-size]').selectOption('1500000');assert(await root.locator('.np-ledger-summary').count()>0);
+ await root.locator('[data-np-row-clear]').click();
+ await page.evaluate(()=>SESSION.allAccounts.find(a=>a.id==='row-2').assigned_at='2026-12-05T10:00:00Z');
+ await root.locator('[data-np-row-sort]').selectOption('newest');assert.equal(await root.locator('.np-ledger-summary').first().getAttribute('data-account-id'),'row-2');
+ await root.locator('[data-np-row-clear]').click();
  assert.equal(await root.locator('tr.np-ledger-summary').count(),12);assert.equal(await root.locator('.vault').count(),0);assert.equal(await root.locator('.copy-row input').count(),0);assert(!(await root.innerText()).includes('999999999'));
  await root.locator('[data-np-row-expand="row-0"]').click();await root.locator('.np-row-detail').waitFor();const password=root.locator('input[id="mv-master-row-0"]');assert.equal(await password.getAttribute('type'),'password');await root.locator('[data-np-show-passwords]').click();assert.equal(await password.getAttribute('type'),'text');await root.locator('button[onclick*="copyField"]').first().click();assert.equal(await page.evaluate(()=>window.copiedValue),'TEST-MASTER-0');
- for(const width of [320,360,390,768,1440,1920]){await page.setViewportSize({width,height:900});const bounds=await root.boundingBox();const overflow=await page.evaluate(()=>({width:innerWidth,scroll:document.documentElement.scrollWidth}));assert(overflow.scroll<=width+1,tab+' page overflow '+JSON.stringify(overflow));assert(bounds.width<=width,tab+' ledger width overflow');}
+ for(const width of [320,360,390,768,1440,1920]){await page.setViewportSize({width,height:900});await root.waitFor();const bounds=await root.boundingBox();const overflow=await page.evaluate(()=>({width:innerWidth,scroll:document.documentElement.scrollWidth}));assert(overflow.scroll<=width+1,tab+' page overflow '+JSON.stringify(overflow));assert(bounds.width<=width,tab+' ledger width overflow');}
  await page.setViewportSize({width:1440,height:1000});await root.locator('[data-np-row-filter="breached"]').click();await root.locator('[data-np-row-expand="row-2"]').click();assert.equal(await root.locator('.np-row-detail input[type="password"]').count(),0);assert(!(await root.locator('.np-row-detail').innerHTML()).includes('TEST-MASTER-2'));const reset=root.locator('button[onclick*="npOpenResetPayment"]');await reset.click();assert.equal(await page.evaluate(()=>window.resetOpened),'row-2');
  await root.locator('[data-np-row-filter="all"]').click();await root.locator('[data-np-row-search]').fill('100000036');assert.equal(await root.locator('tr.np-ledger-summary').count(),1);assert((await root.innerText()).includes('100000036'));await root.locator('[data-np-row-search]').fill('no-such-account');assert((await root.innerText()).includes('No accounts match'));
  await root.locator('[data-np-row-search]').fill('');await root.locator('[data-np-row-page="1"]').click();assert((await root.locator('.np-ledger-footer').innerText()).includes('13–24'));
