@@ -7,6 +7,7 @@ from first_purchase_promo import quote,requested,CODE
 class WelcomeTests(unittest.TestCase):
  def setUp(self):
   self.app=Flask(__name__);self.db=Mock();self.db.rpc.return_value.execute.return_value=NS(data=True)
+  self.db.table.return_value.select.return_value.eq.return_value.limit.return_value.execute.return_value=NS(data=[{'id':'plan','status':'active','challenge_journey':['phase1','phase2','funded']}])
   self.auth=Mock(return_value=('registered-trader',None));self.body={'trader_id':'registered-trader','plan_id':'plan','promo_code':'welcome20'}
  def q(self,body=None,price=20000,path='/quote_challenge_price'):
   with self.app.test_request_context(path):return quote(body or self.body,price,self.db,self.auth)
@@ -33,6 +34,14 @@ class WelcomeTests(unittest.TestCase):
  def test_only_initial_order_submit_and_authenticated_price_preview(self):
   self.assertTrue(self.q(path='/create_challenge_purchase')['valid'])
   self.assertFalse(self.q({**self.body,'plan_id':''})['valid'])
+ def test_one_phase_is_excluded_even_if_payload_claims_two_phases(self):
+  self.db.table.return_value.select.return_value.eq.return_value.limit.return_value.execute.return_value=NS(data=[{'id':'plan','status':'active','challenge_journey':['phase1','funded']}])
+  for path in ['/quote_challenge_price','/validate_affiliate_code','/create_challenge_purchase']:
+   q=self.q({**self.body,'challenge_journey':['phase1','phase2','funded']},path=path)
+   self.assertFalse(q['valid']);self.assertEqual(q['final_fee'],20000);self.assertEqual(q['discount_amount'],0);self.assertIn('one-phase',q['message'])
+  self.db.rpc.assert_not_called()
+ def test_plan_lookup_failure_never_grants_discount(self):
+  self.db.table.side_effect=TimeoutError();self.assertFalse(self.q()['valid']);self.db.rpc.assert_not_called()
  def test_unrelated_codes_leave_existing_pricing_untouched(self):
   self.assertFalse(requested({'code':'OTHER'}))
   with self.app.test_request_context('/quote_challenge_price'):self.assertIsNone(quote({'code':'OTHER'},100,self.db,self.auth))
@@ -46,7 +55,7 @@ class CheckoutIntegrationTests(unittest.TestCase):
   from pathlib import Path
   tree=ast.parse(Path('app.py').read_text())
   nodes=[copy.deepcopy(n) for n in tree.body if isinstance(n,ast.FunctionDef) and n.name in ('_affiliate_quote_details','_affiliate_purchase_fields')]
-  db=Mock();db.rpc.return_value.execute.return_value=NS(data=True)
+  db=Mock();db.table.return_value.select.return_value.eq.return_value.limit.return_value.execute.return_value=NS(data=[{'id':'plan','status':'active','challenge_journey':['phase1','phase2','funded']}]);db.rpc.return_value.execute.return_value=NS(data=True)
   scope=dict(clean=lambda x:float(x or 0),supabase=db,supabase_admin=db,_authenticated_trader_id_for_request=lambda x:('customer',None))
   exec(compile(ast.Module(body=nodes,type_ignores=[]),'actual-checkout-promo','exec'),scope)
   with Flask(__name__).test_request_context('/create_challenge_purchase'):

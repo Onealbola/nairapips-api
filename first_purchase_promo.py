@@ -24,6 +24,16 @@ def quote(body,base_fee,db,authenticate):
     if error or not trader_id:return result
     if not body.get('plan_id') or base<=0:
         result['message']='Select a current account plan before applying WELCOME20.';return result
+    # Product eligibility is read from the server catalogue, never client terms.
+    try:
+        plans=db.table('challenge_plans').select('id,challenge_journey,status').eq('id',str(body['plan_id'])).limit(1).execute().data
+        if not isinstance(plans,list) or len(plans)!=1 or str(plans[0].get('id'))!=str(body['plan_id']) or str(plans[0].get('status') or '').lower()!='active':raise ValueError('Current plan unavailable')
+        route=plans[0].get('challenge_journey')
+        if not isinstance(route,list) or not route:raise ValueError('Plan journey unavailable')
+    except Exception:
+        result['message']='Current plan eligibility could not be verified. Please try again.';return result
+    if route==['phase1','funded']:
+        result['message']='WELCOME20 is not available on one-phase challenges. This plan remains at its full price.';return result
     try:
         eligible=db.rpc('np_first_purchase_promo_eligible_v1',{'p_trader_id':str(trader_id)}).execute().data
     except Exception:
