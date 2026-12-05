@@ -10,6 +10,11 @@ from test_production_controls import Database
 
 
 class CommercialTests(unittest.TestCase):
+    def test_one_phase_never_offers_resets_even_with_positive_or_automatic_fees(self):
+        for funded in (None, 50000, 0):
+            for stage in ('phase1','phase2','funded'):
+                self.assertEqual(reset_price(dict(challenge_journey=['phase1','funded'],fee=20000,reset_fee=10000,funded_reset_fee=funded),stage),0)
+        self.assertEqual(reset_price(dict(challenge_journey=['phase1','phase2','funded'],fee=20000,reset_fee=10000,funded_reset_fee=50000),'funded'),50000)
     def setUp(self):
         self.db = Database()
         self.store = CyclePriceStore(self.db, 'https://db.invalid', 'fixture')

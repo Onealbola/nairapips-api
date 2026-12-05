@@ -156,6 +156,9 @@ def resolve_purchase_plan(stores, plan_id, cycles=DEFAULT_CYCLES):
 def reset_price(plan, stage):
     if not plan:
         return 0.0
+    # One-phase products never offer paid resets, including after funding.
+    if plan.get('challenge_journey') == ['phase1', 'funded']:
+        return 0.0
     from plan_risk_controls import frozen_terms
     terms = frozen_terms(plan)
     if terms and 'resets' in terms:

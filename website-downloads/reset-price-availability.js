@@ -23,6 +23,9 @@ window.safeFetchJson=async function(url,...args){
 };
 const fetchPrice=npFetchResetPriceV153;
 window.npFetchResetPriceV153=function(id,...args){const failure=failures.get(key(id));if(failure&&failure.until>Date.now())return Promise.resolve(0);return fetchPrice.call(this,id,...args);};
+if(typeof npPreviousResetActions==='function'){
+ const actions=npPreviousResetActions;window.npPreviousResetActions=function(...args){return actions.apply(this,args).filter(action=>{const failure=failures.get(key(action.account_id||action.source_account_id));return !(String(action.code||'').toUpperCase()==='PAYMENT_REQUIRED'&&failure?.unavailable&&failure.until>Date.now());});};
+}
 const button=npResetActionButtonHtml;
 window.npResetActionButtonHtml=function(id,...args){
  const failure=failures.get(key(id)),action=typeof npPreviousResetActionForAccount==='function'?npPreviousResetActionForAccount(id):null;
