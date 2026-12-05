@@ -94,8 +94,11 @@ class RequestAdmissionMiddleware:
                 if close:
                     close()
             return
-        slots = self.reserved_slots.get(path, self.slots)
-        lane = path if path in self.reserved_slots else 'ordinary'
+        # The exact-account reset quote is a protected, read-only operation.
+        # Share the short handoff lane so slow polling cannot starve checkout.
+        reserved_path = '/admin_view_trader_token' if path == '/trader/reset_price_v153' and method in {'GET','HEAD'} else path
+        slots = self.reserved_slots.get(reserved_path, self.slots)
+        lane = reserved_path if reserved_path in self.reserved_slots else 'ordinary'
         # Uploads keep ordinary capacity; a slow file must not block short chat calls.
         if self.community_slots is not None and path.startswith('/community/') and path!='/community/upload':
             slots, lane = self.community_slots, 'community'

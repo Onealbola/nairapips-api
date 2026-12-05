@@ -14,6 +14,9 @@ class AdmissionTests(unittest.TestCase):
             body=b''.join(middleware({'PATH_INFO':'/admin_view_trader_token','REQUEST_METHOD':'POST'},lambda status,headers:statuses.append(status)))
             self.assertEqual(statuses,['401 Unauthorized'])
             self.assertEqual(calls,['/admin_view_trader_token'])
+            statuses=[]
+            b''.join(middleware({'PATH_INFO':'/trader/reset_price_v153','REQUEST_METHOD':'GET'},lambda status,headers:statuses.append(status)))
+            self.assertEqual(statuses,['401 Unauthorized'])
             self.assertIn(b'authentication required',body)
         finally:
             for _ in acquired:middleware.slots.release()
