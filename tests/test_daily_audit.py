@@ -15,3 +15,16 @@ class AuditTests(unittest.TestCase):
   self.assertEqual(calls,{'initialize','account_info','history_deals_get','shutdown'})
   script=(ROOT/'website-downloads/nairapips-dd-daily-audit.ps1').read_text();self.assertIn((ROOT/'dd-daily-history-release/audit_daily.py').read_text(),script)
   self.assertNotIn('Stop-Process',script);self.assertIn('$terminals.Count -ne 1',script)
+
+ def test_partial_financial_reads_are_refused_but_real_zero_equity_loss_is_valid(self):
+  self.assertFalse(audit.coherent(SimpleNamespace(balance=5166223.58,equity=0,profit=0,credit=0)))
+  self.assertTrue(audit.coherent(SimpleNamespace(balance=5166223.58,equity=5166223.58,profit=0,credit=0)))
+  self.assertTrue(audit.coherent(SimpleNamespace(balance=5000000,equity=0,profit=-5000000,credit=0)))
+  self.assertFalse(audit.coherent(SimpleNamespace(balance=float('nan'),equity=0,profit=0,credit=0)))
+ def test_installer_accepts_exact_login_and_shard_without_editing_worker(self):
+  script=(ROOT/'website-downloads/nairapips-dd-daily-audit.ps1').read_text()
+  self.assertTrue(script.startswith('param('))
+  self.assertIn('[ValidateRange(1,4)][int]$Shard=2',script)
+  self.assertIn("$Login $output",script)
+  self.assertNotIn('Set-ScheduledTask',script)
+  self.assertNotIn('notepad.exe',script)

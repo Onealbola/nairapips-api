@@ -1,6 +1,7 @@
+param([string]$Login='477723574',[ValidateRange(1,4)][int]$Shard=2)
 $ErrorActionPreference = 'Stop'
-$workers = @(Get-CimInstance Win32_Process | Where-Object { $_.Name -match '^python(w)?\.exe$' -and ([string]$_.CommandLine).Contains('DD_POLICE_V3_20_CLEAN_LIVE_STATE_TELEMETRY_20261008.py') -and ([string]$_.CommandLine) -match '--shard\s+2(?:\s|$)' })
-if ($workers.Count -ne 1) { throw 'Exact shard 2 Python process is not unique; no diagnostic connection opened.' }
+$workers = @(Get-CimInstance Win32_Process | Where-Object { $_.Name -match '^python(w)?\.exe$' -and ([string]$_.CommandLine).Contains('DD_POLICE_V3_20_CLEAN_LIVE_STATE_TELEMETRY_20261008.py') -and ([string]$_.CommandLine) -match ('--shard\s+' + $Shard + '(?:\s|$)') })
+if ($workers.Count -ne 1) { throw 'Exact requested shard Python process is not unique; no diagnostic connection opened.' }
 $worker = $workers[0]
 $paths = @([regex]::Matches([string]$worker.CommandLine, '"([^"\r\n]+\.py)"|([A-Za-z]:\\[^\s"]+\.py)') | ForEach-Object { if ($_.Groups[1].Success) {$_.Groups[1].Value} else {$_.Groups[2].Value} } | Where-Object { (Split-Path -Leaf $_) -eq 'DD_POLICE_V3_20_CLEAN_LIVE_STATE_TELEMETRY_20261008.py' })
 if ($paths.Count -ne 1) { throw 'Worker file path not confirmed.' }
@@ -26,7 +27,13 @@ def summarise(deals,observed,assigned):
  ledger=sum((amount(d) for d in deals if getattr(d,'type',None)!=3),Decimal(0))
  trading=sum((amount(d) for d in deals if getattr(d,'type',None) in (0,1) and max(day,assigned)<=stamp(d)<=observed),Decimal(0))
  funds=[{'ticket':str(getattr(d,'ticket','')),'at':stamp(d).isoformat(),'type':getattr(d,'type',None),'net':str(amount(d)),'before_assignment':stamp(d)<assigned} for d in deals if getattr(d,'type',None) not in (0,1,3)]
- return {'available':True,'deals':len(deals),'balance_ledger_net':str(ledger),'today_trading_net':str(trading),'funding_sample':funds[:6]}
+ return {'available':True,'deals':len(deals),'trading_deals':sum(1 for d in deals if getattr(d,'type',None) in (0,1)),'balance_ledger_net':str(ledger),'today_trading_net':str(trading),'funding_sample':funds[:6]}
+
+def coherent(info):
+ try:
+  values=[Decimal(str(getattr(info,k))) for k in ('balance','equity','profit','credit')]
+  return all(v.is_finite() for v in values) and abs(values[1]-sum((values[i] for i in (0,2,3)),Decimal(0)))<=Decimal('.05')
+ except Exception:return False
 
 def main():
  import MetaTrader5 as mt5
@@ -44,7 +51,7 @@ def main():
   print('Reading the existing terminal only; waiting for MT5 '+login+'. No broker login or trading commands are sent.',flush=True)
   while time.monotonic()<deadline:
    before=mt5.account_info()
-   if before is None or str(before.login)!=login:time.sleep(.1);continue
+   if before is None or str(before.login)!=login or not coherent(before) or str(getattr(before,'server','')).lower()!=str(row.get('mt5_server','')).lower():time.sleep(.1);continue
    observed=datetime.now(timezone.utc);captured=[]
    class Reader:
     def account_info(self):return mt5.account_info()
@@ -53,28 +60,33 @@ def main():
    try:daily=controls.broker_daily_realised(Reader(),row,observed.isoformat());error=None
    except Exception as exc:daily=None;error=type(exc).__name__+': '+str(exc)
    current=mt5.account_info()
-   if current is None or str(current.login)!=login or abs(float(current.balance)-float(before.balance))>.01:time.sleep(.1);continue
+   if current is None or str(current.login)!=login or not coherent(current) or abs(float(current.balance)-float(before.balance))>.01:time.sleep(.1);continue
    # This independent, read-only full-account query distinguishes missing
    # initial funding from an empty/partially loaded post-assignment cache.
    full=mt5.history_deals_get(datetime(1970,1,1,tzinfo=timezone.utc),observed)
    after=mt5.account_info()
-   if after is None or str(after.login)!=login or abs(float(after.balance)-float(before.balance))>.01:time.sleep(.1);continue
+   if after is None or str(after.login)!=login or not coherent(after) or abs(float(after.balance)-float(before.balance))>.01:time.sleep(.1);continue
    report={'login':login,'server':getattr(after,'server',None),'expected_server':row.get('mt5_server'),'observed_at':observed.isoformat(),'assignment':assigned.isoformat(),'capital':row.get('start_balance') or row.get('account_size'),'balance':after.balance,'equity':after.equity,'daily_percent':str(controls.daily_percent(row)),'daily_reader_result':str(daily) if daily is not None else None,'daily_reader_error':error,'assigned_query':summarise(captured[-1][1],observed,assigned) if captured else None,'full_query':summarise(full,observed,assigned)}
+   report['full_ledger_reconciles']=bool(full is not None and abs(Decimal(report['full_query']['balance_ledger_net'])-Decimal(str(after.balance)))<=Decimal('.01'))
    break
  finally:mt5.shutdown()
  if report is None:report={'login':login,'result':'No stable read while account switching; no changes were made.'}
- output.write_text(json.dumps(report,indent=2),encoding='utf-8');print(json.dumps(report,indent=2),flush=True);print('Report saved:',output,flush=True)
+ output.write_text(json.dumps(report,indent=2),encoding='utf-8')
+ console={k:v for k,v in report.items() if k not in ('assigned_query','full_query')}
+ for k,v in (report.get('full_query') or {}).items():
+  if k!='funding_sample':console['full_history_'+k]=v
+ print(json.dumps(console,indent=2),flush=True);print('Detailed report saved:',output,flush=True)
 if __name__=='__main__':main()
 
 '@
 $probePath = Join-Path $env:TEMP ('np-daily-audit-' + [Guid]::NewGuid().ToString() + '.py')
-$output = Join-Path ([Environment]::GetFolderPath('Desktop')) 'Shobukola-Daily-Audit.txt'
+$output = Join-Path ([Environment]::GetFolderPath('Desktop')) ('NairaPips-Daily-Audit-' + $Login + '.json')
 try {
     [IO.File]::WriteAllText($probePath,$code,(New-Object Text.UTF8Encoding($false)))
     $pythonExe = $worker.ExecutablePath
     if (-not $pythonExe) { throw 'Worker Python executable unavailable.' }
-    & $pythonExe $probePath $paths[0] $terminal 'C:\NairaPips_DD_Fleet\state\monitorable_accounts_snapshot.json' '477723574' $output
+    & $pythonExe $probePath $paths[0] $terminal 'C:\NairaPips_DD_Fleet\state\monitorable_accounts_snapshot.json' $Login $output
     if ($LASTEXITCODE -ne 0) { throw 'Read-only diagnostic did not complete; send the visible error.' }
 } finally { Remove-Item -LiteralPath $probePath -ErrorAction SilentlyContinue }
 Write-Host 'Read-only audit finished. No worker restart, broker login, trade or rule changes were performed.'
-notepad.exe $output
+Write-Host 'Send the short console result above. The detailed report is saved on the Desktop.'
