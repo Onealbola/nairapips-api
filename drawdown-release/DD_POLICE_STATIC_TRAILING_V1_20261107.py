@@ -1355,6 +1355,7 @@ def health():
         tmp=path+".tmp"
         payload={
             "release": RELEASE,
+            "unused_journal_recovery_release": globals().get("_np_unused_recovery_release"),
             "daily_history_probe_ready": _daily_probe_ready,
             "closed_balance_history_probe_ready": _balance_probe_ready,
             "timestamp": datetime.now(timezone.utc).isoformat(),
@@ -1538,6 +1539,9 @@ def main():
         log("DD Police stopped by operator.")
     finally:
         mt5.shutdown()
+
+from unused_account_recovery import install as _np_unused_recovery
+_np_unused_recovery(globals())
 
 if __name__=="__main__":
     main()

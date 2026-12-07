@@ -13,6 +13,9 @@ class DeliveryTests(unittest.TestCase):
         self.assertIn('no-store',response.headers['Cache-Control'])
         with zipfile.ZipFile(BytesIO(response.data)) as z:
             self.assertEqual(z.read('equity_drawdown.py'),Path('equity_drawdown.py').read_bytes())
+            self.assertEqual(z.read('unused_account_recovery.py'),Path('unused_account_recovery.py').read_bytes())
+            self.assertIn(b'_np_unused_recovery(globals())',z.read('DD_POLICE_STATIC_TRAILING_V1_20261107.py'))
+            self.assertIn(b"'unused_account_recovery.py'",z.read('INSTALL.ps1'))
             manifest=json.loads(z.read('SHA256.json'))
             for name,digest in manifest.items():self.assertEqual(hashlib.sha256(z.read(name)).hexdigest(),digest)
             self.assertTrue(all('/' not in name and '..' not in name for name in z.namelist()))

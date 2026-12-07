@@ -1,4 +1,4 @@
-"""Conservative missing-journal recovery for broker-proven unused static accounts.
+"""Conservative missing-journal recovery for broker-proven unused risk accounts.
 
 No trades, logins, rule edits, old journal writes or breach-latch changes.
 """
@@ -6,7 +6,7 @@ import json,os
 from datetime import datetime,timezone
 from decimal import Decimal
 from pathlib import Path
-RELEASE='NP_UNUSED_STATIC_JOURNAL_20261116'
+RELEASE='NP_UNUSED_JOURNAL_20261207'
 
 def money(value):
     if isinstance(value,bool):raise ValueError('Invalid broker amount')
@@ -20,9 +20,17 @@ def coherent(info):
         return b>=0 and e>=0 and abs(e-b-p-c)<=Decimal('.01')
     except Exception:return False
 
+def eligible_rules(rules):
+    from balance_trailing import FORMULA
+    static_daily = rules.get('drawdown_type') == 'STATIC' and money(rules.get('daily_drawdown',0)) > 0
+    balance_trailing = rules.get('drawdown_type') == 'TRAILING' and rules.get('trailing_formula') == FORMULA
+    if not (static_daily or balance_trailing):
+        raise ValueError('Only proven unused static-daily or closed-balance-trailing accounts can recover')
+
+
 def _prove_once(mt5,row):
     rules=row['drawdown_rules'];login=str(row['mt5_login']);capital=money(rules['capital'])
-    if rules['drawdown_type']!='STATIC' or money(rules.get('daily_drawdown',0))<=0:raise ValueError('Only unused static daily accounts can recover this way')
+    eligible_rules(rules)
     if any(row.get(k) for k in ('breached_at','breach_at','reset_consumed_at')) or any(k in str(row.get('account_status') or row.get('status') or '').lower() for k in ('breach','archive','closed','passed','reset','locked')):raise ValueError('Terminal account cannot recover')
     def exact():
         a=mt5.account_info();t=mt5.terminal_info()
@@ -54,6 +62,7 @@ def prove(mt5,row):
 
 
 def install(g):
+    g['_np_unused_recovery_release']=RELEASE
     previous=g['verified_live_info']
     def verified(login,server,password,row):
         info=previous(login,server,password,row)
@@ -80,7 +89,9 @@ def install(g):
                 if str(exc)!='Existing account watermark must be recovered; it cannot be reset':raise
             from equity_drawdown import initial,account_lock
             rules=row['drawdown_rules'];path=self.directory/(rules['account_id']+'.json')
-            if money(equity)!=money(rules['capital']) or money(kwargs.get('balance'))!=money(rules['capital']) or money(kwargs.get('daily_realised'))!=0:
+            if (money(equity)!=money(rules['capital']) or money(kwargs.get('balance'))!=money(rules['capital'])
+                    or (money(rules.get('daily_drawdown',0))>0 and money(kwargs.get('daily_realised'))!=0)
+                    or (rules.get('drawdown_type')=='TRAILING' and money(kwargs.get('peak_balance'))!=money(rules['capital']))):
                 raise ValueError('Current assessment is not a coherent unused-account observation')
             proof=prove(g['mt5'],row)
             root=Path(os.environ.get('NAIRAPIPS_DD_LATCH_ROOT',r'C:\NairaPips_DD_Fleet\state'))
@@ -95,7 +106,7 @@ def install(g):
                 if not path.exists():
                     with open(path,'x',encoding='utf-8') as stream:
                         json.dump(state,stream,sort_keys=True);stream.flush();os.fsync(stream.fileno())
-                    g['log'](f'UNUSED STATIC DAILY JOURNAL RECOVERED MT5={row["mt5_login"]}; full broker history verified; no historical journal replaced','WARNING')
+                    g['log'](f'PROVEN UNUSED JOURNAL RECOVERED MT5={row["mt5_login"]}; full broker history verified; no historical journal replaced','WARNING')
             return super().assess(row,equity,observed_at,*args,**kwargs)
     g['EquityDrawdownJournal']=GuardedJournal
 

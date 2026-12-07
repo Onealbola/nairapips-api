@@ -3,11 +3,11 @@ import json
 from datetime import datetime,timezone
 from flask import request,jsonify
 from equity_drawdown import spec,initial,fingerprint,timestamp,verify_ingest
-from unused_account_recovery import money,RELEASE
+from unused_account_recovery import money,RELEASE,eligible_rules
 
 def checked_seed(account,proof,now=None):
     rules=spec(account);now=now or datetime.now(timezone.utc)
-    if rules['drawdown_type']!='STATIC' or money(rules.get('daily_drawdown',0))<=0:raise ValueError('Exact static daily account required')
+    eligible_rules(rules)
     if account.get('breached_at') or any(s in str(account.get('account_status') or '').lower() for s in ('breach','archive','closed','passed','reset','locked')):raise ValueError('Terminal accounts cannot be restored')
     if account.get('monitoring_enabled') is not True:raise ValueError('Live monitoring enrollment required')
     for key in ('account_id','trader_id','mt5_login'):

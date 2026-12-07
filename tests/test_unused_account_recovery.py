@@ -111,3 +111,35 @@ class RecoveryTests(unittest.TestCase):
   self.assertFalse(checked_seed(self.row,proof)['breached'])
   self.mt5.positions_get.return_value=(N(ticket=10),)
   with self.assertRaisesRegex(ValueError,'Open positions'):prove(self.mt5,self.row)
+
+
+class BalanceUnusedRecoveryTests(unittest.TestCase):
+ def setUp(self):
+  RecoveryTests.setUp(self)
+  from balance_trailing import future_plan
+  self.row.update(future_plan(dict(drawdown_type='TRAILING',journey_source=freeze('test',dict(daily_drawdown='0',payout_frequency='Weekly')))))
+  self.row['drawdown_rules']=spec(self.row)
+ def test_unused_balance_trailing_recovers_frozen_rules_and_confirmed_peak(self):
+  from unused_account_seed import checked_seed
+  self.row['monitoring_enabled']=True
+  proof=prove(self.mt5,self.row)
+  seed=checked_seed(self.row,proof)
+  self.assertEqual(seed['highest_balance'],'1500000')
+  g=dict(verified_live_info=lambda *a:self.info,EquityDrawdownJournal=EquityDrawdownJournal,mt5=self.mt5,log=Mock(),_np_unused_cloud_seed=lambda g,row,proof:seed)
+  install(g)
+  with tempfile.TemporaryDirectory() as folder,patch.dict(os.environ,{'NAIRAPIPS_DD_LATCH_ROOT':folder}):
+   at=datetime.now(timezone.utc)
+   state=g['EquityDrawdownJournal'](folder).assess(self.row,1500000,at.isoformat(),now=at,balance=1500000,peak_balance=1500000)
+   self.assertFalse(state['breached'])
+   self.assertEqual(state['highest_balance'],'1500000')
+   self.assertEqual(state['rules_hash'],seed['rules_hash'])
+ def test_trade_or_changed_peak_cannot_create_missing_trailing_journal(self):
+  self.deal.type=0
+  with self.assertRaises(ValueError):prove(self.mt5,self.row)
+  self.deal.type=2
+  g=dict(verified_live_info=lambda *a:self.info,EquityDrawdownJournal=EquityDrawdownJournal,mt5=self.mt5,log=Mock(),_np_unused_cloud_seed=Mock())
+  install(g)
+  with tempfile.TemporaryDirectory() as folder,patch.dict(os.environ,{'NAIRAPIPS_DD_LATCH_ROOT':folder}):
+   with self.assertRaises(ValueError):g['EquityDrawdownJournal'](folder).assess(self.row,1500000,datetime.now(timezone.utc).isoformat(),balance=1500000,peak_balance=1600000)
+   self.assertFalse((Path(folder)/(self.row['id']+'.json')).exists())
+   g['_np_unused_cloud_seed'].assert_not_called()
