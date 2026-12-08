@@ -20,6 +20,11 @@ def uuid_text(value):
 
 class ReferralPayoutStore:
     def __init__(self,db):self.db=db
+    def pending_alerts(self,table):
+        fields='id,trader_id,amount,created_at' if table=='np2_referral_payout_requests' else 'id,partner_name,amount,created_at'
+        result=self.db.table(table).select(fields,count='exact').eq('status','pending').order('created_at',desc=True).limit(20).execute()
+        if result.count is None:raise ValueError('Pending count unavailable')
+        return result.count,result.data or []
     def rows(self,table,limit,status='',code=''):
         query=self.db.table(table).select('*').order('created_at',desc=True)
         if status:query=query.eq('status',status)
@@ -62,6 +67,20 @@ def install(app,ns,store=None):
     legacy_update=app.view_functions['update_affiliate_payout_request']
     def fail(message,status):return jsonify(success=False,error=message,release=RELEASE),status
     def authorised():return ns['_require_admin']()
+    def alerts():
+        staff,error=authorised()
+        if error is not None:return error
+        try:
+            total=0;items=[]
+            for table,source in [('np2_referral_payout_requests','trader_referral'),('affiliate_payout_requests','affiliate')]:
+                count,rows=store.pending_alerts(table);total+=count
+                traders=store.many('traders',[r.get('trader_id') for r in rows],'id,name') if source=='trader_referral' else {}
+                for row in rows:
+                    items.append(dict(id=(PREFIX if source=='trader_referral' else 'affiliate:')+str(row['id']),name=traders.get(str(row.get('trader_id')),{}).get('name') or row.get('partner_name') or 'Trader',amount=row.get('amount'),created_at=row.get('created_at'),source=source))
+            items.sort(key=lambda row:str(row.get('created_at') or ''),reverse=True)
+            return jsonify(success=True,data={'pending_count':total,'requests':items[:20]})
+        except Exception:return fail('Pending referral requests could not be verified.',503)
+    app.add_url_rule('/admin/referral-payout-alerts','referral_payout_alerts',alerts,methods=['GET'])
     def listing():
         if request.method=='OPTIONS':return jsonify(success=True)
         staff,error=authorised()

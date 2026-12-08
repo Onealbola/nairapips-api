@@ -14,6 +14,8 @@ class Store:
   if self.fail:raise TimeoutError()
   rows=self.current if table=='np2_referral_payout_requests' else self.legacy
   return copy.deepcopy([r for r in rows if not status or r['status']==status][:limit])
+ def pending_alerts(self,table):
+  rows=self.rows(table,1000,'pending');return len(rows),rows[:20]
  def many(self,table,ids,fields):return copy.deepcopy(self.profiles if table=='np2_referral_profiles' else self.traders)
  def one(self,id):return copy.deepcopy(next((r for r in self.current if r['id']==id),None))
  def change(self,row,status):
@@ -30,6 +32,15 @@ class Tests(unittest.TestCase):
   install(self.app,{'_require_admin':auth,'_audit_safe':self.audit},self.store);self.client=self.app.test_client()
  def get(self,path='/affiliate_payout_requests'):return self.client.get(path,headers={'Authorization':'fixture'})
  def update(self,status,id=PREFIX+RID):return self.client.post('/update_affiliate_payout_request',headers={'Authorization':'fixture'},json={'id':id,'status':status,'admin_name':'Spoofed'})
+ def test_global_alerts_count_pending_only_without_bank_details_or_writes(self):
+  self.store.current[0]['account_number']='SECRET BANK';self.store.legacy.append(dict(id='paid',status='paid',amount=9000))
+  result=self.get('/admin/referral-payout-alerts');self.assertEqual(result.status_code,200)
+  self.assertEqual(result.json['data']['pending_count'],2)
+  self.assertEqual(result.json['data']['requests'][0]['name'],'Example Trader')
+  self.assertNotIn('SECRET BANK',result.text);self.assertNotIn('account_number',result.text);self.assertEqual(self.store.writes,[])
+ def test_alerts_fail_closed_and_require_authentication(self):
+  self.assertEqual(self.client.get('/admin/referral-payout-alerts').status_code,401)
+  self.store.fail=True;self.assertEqual(self.get('/admin/referral-payout-alerts').status_code,503)
  def test_current_saved_request_is_visible_with_exact_owner_and_disjoint_source_id(self):
   r=self.get();self.assertEqual(r.status_code,200);rows=r.json['data']['requests'];self.assertEqual(len(rows),2)
   self.assertEqual(rows[0]['id'],PREFIX+RID);self.assertEqual(rows[0]['amount'],'7200.00');self.assertEqual(rows[0]['partner_name'],'Example Trader');self.assertEqual(rows[0]['partner_code'],'EXAMPLE');self.assertEqual(rows[1]['id'],'legacy-id');self.assertEqual(self.store.writes,[])
@@ -80,6 +91,8 @@ class PermissionTests(unittest.TestCase):
   ns={'_request_admin_auth':token,'_audit_safe':Mock()}
   install_access(app,ns,StaffStore());install(app,ns,store);client=app.test_client()
   self.assertEqual(client.get('/affiliate_payout_requests').status_code,401)
+  self.assertEqual(client.get('/admin/referral-payout-alerts').status_code,401)
+  self.assertEqual(client.get('/admin/referral-payout-alerts',headers={'Authorization':'view'}).status_code,200)
   self.assertEqual(client.get('/affiliate_payout_requests',headers={'Authorization':'view'}).status_code,200)
   self.assertEqual(client.post('/update_affiliate_payout_request',headers={'Authorization':'view'},json={'id':PREFIX+RID,'status':'approved'}).status_code,403)
   self.assertEqual(store.writes,[])

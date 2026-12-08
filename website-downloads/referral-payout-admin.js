@@ -55,3 +55,37 @@ function schedule(){if(!frame)frame=requestAnimationFrame(enhance)}
 function boot(){new MutationObserver(schedule).observe(document.body,{childList:true,subtree:true});enhance();setInterval(refresh,30000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)refresh()});}
 if(document.body)boot();else document.addEventListener('DOMContentLoaded',boot,{once:true});
 })();
+
+/* Global, read-only request alerts. Financial review remains an explicit action. */
+(function(){
+'use strict';
+if(window.NP_REFERRAL_PAYOUT_ALERTS)return;
+window.NP_REFERRAL_PAYOUT_ALERTS='2026-12-08';
+let token=null,busy=false,known=new Set(),count=null,notice=null;
+function current(){return typeof SESSION==='object'?SESSION:null}
+function clear(){if(notice)notice.remove();notice=null;document.querySelectorAll('[data-referral-badge]').forEach(n=>n.remove());known=new Set();count=null;}
+function review(){if(typeof setMod==='function')setMod('affiliates');}
+function show(message){
+ if(!notice){notice=document.createElement('aside');notice.dataset.referralAlert='';notice.setAttribute('role','status');notice.style.cssText='position:fixed;right:20px;bottom:24px;z-index:9999;background:#191b20;color:white;border:1px solid #ffd54f;border-radius:12px;padding:16px;max-width:360px;box-shadow:0 4px 24px #0008';document.body.append(notice);}
+ notice.replaceChildren();const text=document.createElement('div');text.textContent=message;const button=document.createElement('button');button.type='button';button.className='btn btn-gold';button.textContent='Review referral payouts';button.onclick=review;const close=document.createElement('button');close.type='button';close.textContent='Dismiss';close.style.marginLeft='10px';close.onclick=()=>{notice.remove();notice=null;};notice.append(text,button,close);
+}
+async function poll(){
+ const s=current(),next=s&&s.token;
+ if(next!==token){clear();token=next;}
+ if(!next||busy||document.hidden||typeof api!=='function')return;
+ const captured=next;busy=true;
+ try{
+  const result=await api('/admin/referral-payout-alerts');if(!current()||current().token!==captured)return;
+  const data=result&&result.data;if(!data||!Number.isInteger(data.pending_count)||!Array.isArray(data.requests))throw Error('Unavailable');
+  const fresh=data.requests.filter(r=>!known.has(r.id));
+  if(count===null&&data.pending_count)show(data.pending_count+' referral payout request'+(data.pending_count===1?'':'s')+' awaiting review.');
+  else if(fresh.length){const r=fresh[0];show('New referral payout request: '+r.name+' · '+new Intl.NumberFormat('en-NG',{style:'currency',currency:'NGN'}).format(Number(r.amount))+'. '+data.pending_count+' awaiting review.');}
+  data.requests.forEach(r=>known.add(r.id));count=data.pending_count;
+  document.querySelectorAll('[data-mod="affiliates"]').forEach(nav=>{let badge=nav.querySelector('[data-referral-badge]');if(!badge){badge=document.createElement('span');badge.dataset.referralBadge='';badge.style.cssText='margin-left:8px;background:#e84040;color:white;border-radius:12px;padding:2px 7px';nav.append(badge);}badge.textContent=String(count);badge.hidden=!count;badge.title='Pending referral payout requests';});
+  if(!count&&notice){notice.remove();notice=null;}
+ }catch(error){if(current()&&current().token===captured)document.querySelectorAll('[data-referral-badge]').forEach(b=>b.title='Last confirmed count; refresh temporarily unavailable');}
+ finally{busy=false;}
+}
+function boot(){poll();setInterval(poll,30000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)poll()});setInterval(()=>{const s=current();if((s&&s.token)!==token)poll();},1000);}
+if(document.body)boot();else document.addEventListener('DOMContentLoaded',boot,{once:true});
+})();
