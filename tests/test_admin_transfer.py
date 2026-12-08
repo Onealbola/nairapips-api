@@ -9,6 +9,8 @@ class TransferTests(unittest.TestCase):
    if canonical in self.payload:self.payload[alias]=self.payload[canonical]
   @self.app.get('/admin_bootstrap')
   def bootstrap():return jsonify(self.payload)
+  @self.app.get('/admin/finance_source')
+  def finance():return jsonify(self.payload)
   @self.app.get('/other')
   def other():return jsonify(self.payload)
   install(self.app);self.client=self.app.test_client()
@@ -26,3 +28,8 @@ class TransferTests(unittest.TestCase):
   for value in ['gzip;q=0','identity','']:
    self.assertNotIn('Content-Encoding',self.client.get('/admin_bootstrap',headers={'Accept-Encoding':value}).headers)
   self.assertIn('all_traders',self.client.get('/other?compact=1').json)
+
+ def test_financial_ledger_compresses_without_dropping_fields(self):
+  r=self.client.get('/admin/finance_source?compact=1',headers={'Accept-Encoding':'gzip'})
+  import json
+  self.assertEqual(json.loads(gzip.decompress(r.data)),self.payload)

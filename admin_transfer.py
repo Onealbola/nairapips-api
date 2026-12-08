@@ -17,8 +17,8 @@ ALIASES={
 def install(app):
     @app.after_request
     def compact_admin_transfer(response):
-        if request.path!='/admin_bootstrap' or response.status_code!=200 or not response.is_json or response.headers.get('Content-Encoding'):return response
-        if request.args.get('compact')=='1':
+        if request.path not in {'/admin_bootstrap','/admin/finance_source'} or response.status_code!=200 or not response.is_json or response.headers.get('Content-Encoding'):return response
+        if request.path=='/admin_bootstrap' and request.args.get('compact')=='1':
             payload=response.get_json()
             if isinstance(payload,dict):
                 # Only exact aliases may be omitted; unique rows remain intact.
