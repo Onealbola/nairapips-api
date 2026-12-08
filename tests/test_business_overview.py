@@ -97,6 +97,29 @@ class OverviewTests(unittest.TestCase):
         self.assertEqual(response.headers['Retry-After'],'20')
         self.assertIn('no-store',response.headers['Cache-Control'])
 
+    def test_concurrent_manual_refreshes_share_one_complete_read(self):
+        from threading import Event, Thread
+        from time import sleep
+        app=Flask(__name__);register_business_overview(app,Mock(),'https://fixture.invalid','fixture',lambda:({'id':'owner'},None))
+        entered=Event();release=Event();responses=[]
+        def read(*args):entered.set();release.wait(2);return fixture()
+        def get():
+            with app.test_client() as client:responses.append(client.get('/admin/business_overview?fresh=1'))
+        with patch('business_overview.read_sources',side_effect=read) as reader:
+            first=Thread(target=get);first.start();self.assertTrue(entered.wait(1))
+            second=Thread(target=get);second.start();sleep(.3);release.set()
+            first.join(3);second.join(3)
+            self.assertEqual([r.status_code for r in responses],[200,200]);self.assertEqual(reader.call_count,1)
+
+    def test_normal_refresh_reuses_complete_snapshot_for_25_seconds(self):
+        app=Flask(__name__);register_business_overview(app,Mock(),'https://fixture.invalid','fixture',lambda:({'id':'owner'},None))
+        with patch('business_overview.read_sources',return_value=fixture()) as reader:
+            with patch('business_overview.monotonic',return_value=100):self.assertEqual(app.test_client().get('/admin/business_overview').status_code,200)
+            with patch('business_overview.monotonic',return_value=124):self.assertEqual(app.test_client().get('/admin/business_overview?period=7d').status_code,200)
+            self.assertEqual(reader.call_count,1)
+            with patch('business_overview.monotonic',return_value=126):self.assertEqual(app.test_client().get('/admin/business_overview').status_code,200)
+            self.assertEqual(reader.call_count,2)
+
     def test_manual_refresh_cannot_bypass_failed_read_cooldown(self):
         app=Flask(__name__);register_business_overview(app,Mock(),'https://fixture.invalid','fixture',lambda:({'id':'owner'},None))
         client=app.test_client()

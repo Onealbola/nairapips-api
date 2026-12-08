@@ -13,6 +13,7 @@ RELEASE = 'business-overview-truth-2026-10-22'
 TZ = ZoneInfo('Africa/Lagos')
 READ_DEADLINE_SECONDS = 14
 READ_FAILURE_COOLDOWN_SECONDS = 20
+SNAPSHOT_REUSE_SECONDS = 25
 _reader_pool = ThreadPoolExecutor(max_workers=4, thread_name_prefix='overview-read')
 _reader_lock = Lock()
 _reader_pending = set()
@@ -347,11 +348,15 @@ def register_business_overview(app, transport, url, key, require_admin):
         period = request.args.get('period', 'today')
         if period not in {'today', '7d', '30d', 'all'}:
             return jsonify(success=False, error='Invalid reporting period'), 400
+        requested_at = monotonic()
         try:
-            if not lock.acquire(timeout=0.2):
+            if not lock.acquire(timeout=READ_DEADLINE_SECONDS + 1):
                 raise TimeoutError('A full overview refresh is already running')
             try:
-                if cached[0] is None or monotonic() - cached[1] > 5 or request.args.get('fresh') == '1':
+                # Concurrent viewers share the complete read that finished after
+                # their request began; a manual refresh must not start it twice.
+                fresh = request.args.get('fresh') == '1' and cached[1] < requested_at
+                if cached[0] is None or monotonic() - cached[1] > SNAPSHOT_REUSE_SECONDS or fresh:
                     if monotonic() < retry_until[0]:
                         raise CoolingDown('The previous complete read failed; wait before retrying')
                     try:

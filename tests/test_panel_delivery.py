@@ -14,6 +14,7 @@ class PanelDeliveryTests(unittest.TestCase):
         self.assertIn(b'np-admin-ledger',response.data)
         self.assertIn(b'NP_SALES_FINANCE_RELEASE',response.data)
         self.assertIn(b'NP_REFERRAL_PAYOUT_ADMIN',response.data)
+        self.assertIn(b'NP_BUSINESS_OVERVIEW_RESILIENCE',response.data)
         self.assertLess(response.data.index(b'NP_ADMIN_SESSION_BOOT_RELEASE'),response.data.index(b'NP_ADMIN_PURCHASE_LAYOUT'))
         self.assertIn(b'NP_COMMUNITY_RELEASE',response.data)
         self.assertLess(response.data.index(b'NP_ADMIN_PURCHASE_LAYOUT'),response.data.index(b'NP_COMMUNITY_RELEASE'))

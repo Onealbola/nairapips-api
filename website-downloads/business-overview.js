@@ -1,6 +1,9 @@
 /* Production overview. Counts and their records come from one backend snapshot. */
 (function(){
 'use strict';
+if(window.NP_BUSINESS_OVERVIEW_RESILIENCE)return;
+window.NP_BUSINESS_OVERVIEW_RESILIENCE='2026-12-08';
+let retryAfter=0,lastAttempt=0,failures=0;
 const B={data:null,error:'',loading:false,period:'today',sequence:0,metric:null,query:'',page:1,identity:null};
 const labels={customers:'Registered profiles',paying_customers:'Customers with approved payments',open_accounts:'Open MT5 assignments',phase1_accounts:'Phase 1 trading',phase2_accounts:'Phase 2 trading',funded_accounts:'Funded trading',protected_accounts:'Protected / awaiting payout',other_open_accounts:'Other open stages',available_stock:'Available MT5 stock',telemetry_fresh:'Fresh broker observations',telemetry_attention:'Broker updates to check',purchase_reviews:'Plan payments to review',reset_reviews:'Reset payments to review',first_account_waiting:'Approved purchases awaiting first MT5',payout_reviews:'Payout requests to review',approved_payouts:'Approved payouts not marked paid',open_tickets:'Open support tickets',work_waiting:'Work waiting now',approved_receipts:'Approved payments recorded',paid_payouts:'Payouts recorded paid',record_checks:'Records to reconcile',account_history:'Historical account rows',excluded_transactions:'Excluded / test transactions'};
 const explanations={
@@ -34,7 +37,7 @@ function card(key,sub='',cash=false){
  const missing=B.data.unknown_amounts?.[key]||0;
  return `<button class="kpi" data-overview-metric="${key}" onclick="npOverviewRecords('${key}')" style="text-align:left;color:inherit;cursor:pointer;min-width:0;background:var(--bg-1,#090909)"><div class="kpi-label">${e(labels[key])}</div><div class="kpi-value" style="font-size:25px;overflow-wrap:anywhere">${e(value)}</div><div class="kpi-sub" style="line-height:1.55">${e(sub)}${B.data.oldest_waiting?.[key]?` · Oldest: ${e(date(B.data.oldest_waiting[key]))}`:''}${cash?` · ${count(key)} records`:''}${missing?` · ${missing} invalid amounts excluded`:''}</div><div class="text-xs" style="margin-top:8px;color:var(--gold)">View records →</div></button>`;
 }
-function ensureIdentity(){const identity=String(SESSION.token||'')+'|'+String(SESSION.admin?.id||'');if(B.identity!==identity){B.identity=identity;B.data=null;B.error='';B.loading=false;B.metric=null;B.sequence++;}}
+function ensureIdentity(){const identity=String(SESSION.token||'')+'|'+String(SESSION.admin?.id||'');if(B.identity!==identity){B.identity=identity;B.data=null;B.error='';B.loading=false;B.metric=null;B.sequence++;retryAfter=0;lastAttempt=0;failures=0;}}
 function shell(){
  ensureIdentity();
  const stale=!!B.error;
@@ -52,16 +55,20 @@ function shell(){
 window.npRefreshBusinessOverview=async function(manual=false){
  ensureIdentity();
  if(B.loading)return;
+ if(!SESSION.token)return;
+ if(!manual&&(Date.now()<retryAfter||Date.now()-lastAttempt<5000))return;
  if(!manual&&(SESSION.currentMod!=='overview'||document.hidden))return;
- const seq=++B.sequence;B.loading=true;if(manual||!B.data)shell();
+ const identity=B.identity;const seq=++B.sequence;B.loading=true;B.error='';lastAttempt=Date.now();if(manual||!B.data)shell();
+ const controller=new AbortController();let timer;
  try{
-  const r=await api('/admin/business_overview?period='+encodeURIComponent(B.period)+(manual?'&fresh=1':''));
+  const deadline=new Promise((_,reject)=>{timer=setTimeout(()=>{controller.abort();reject(Error('Overview connection timed out. Use Refresh to retry.'));},20000)});
+  const r=await Promise.race([api('/admin/business_overview?period='+encodeURIComponent(B.period)+(manual?'&fresh=1':''),{method:'GET',signal:controller.signal}),deadline]);
   const d=r?.data;
   if(!r?.success||!d?.generated_at||!d?.counts||!d?.records||!d?.groups||d.period!==B.period||d.release!=='business-overview-truth-2026-10-22')throw Error(r?.error||'Complete overview was not returned');
-  if(seq!==B.sequence)return;
-  B.data=d;B.error='';
- }catch(error){if(seq===B.sequence)B.error=error.message||String(error);}
- finally{if(seq===B.sequence){B.loading=false;if(B.error&&B.data)B.period=B.data.period;if(SESSION.currentMod==='overview')shell();}}
+  ensureIdentity();if(identity!==B.identity||seq!==B.sequence)return;
+  B.data=d;B.error='';failures=0;retryAfter=0;
+ }catch(error){ensureIdentity();if(identity===B.identity&&seq===B.sequence){failures++;retryAfter=Date.now()+Math.min(300000,30000*2**Math.min(failures,4));B.error=/failed to fetch|networkerror|load failed/i.test(error.message||'')?'The dashboard connection failed. Automatic retries are paused briefly; you can use Refresh now':error.message||String(error);}}
+ finally{clearTimeout(timer);if(seq===B.sequence){B.loading=false;if(B.error&&B.data)B.period=B.data.period;if(SESSION.currentMod==='overview')shell();}}
 };
 window.npOverviewPeriod=function(value){if(B.loading)return;B.period=value;B.page=1;npRefreshBusinessOverview(true);};
 window.npOverviewRecords=function(key){B.metric=key;B.query='';B.page=1;paintRecords();document.getElementById('business-overview-records')?.scrollIntoView({behavior:'smooth',block:'start'});};
@@ -87,4 +94,6 @@ renderOverview=function(){shell();npRefreshBusinessOverview(false);};
 window.refreshAdminOverview=()=>npRefreshBusinessOverview(true);
 setInterval(()=>npRefreshBusinessOverview(false),30000);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)npRefreshBusinessOverview(false);});
+// Replace an already mounted older cPanel overview after this hosted patch loads.
+if(typeof SESSION==='object'&&SESSION.token&&SESSION.currentMod==='overview'&&document.getElementById('business-overview-status'))renderOverview();
 })();
