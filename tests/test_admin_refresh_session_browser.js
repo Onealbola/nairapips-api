@@ -17,7 +17,7 @@ const fs=require('fs'),path=require('path'),assert=require('assert');
     await page.route('**/*',route=>{
      const url=new URL(route.request().url());
      if(scripts.has(url.pathname))return route.fulfill({contentType:'application/javascript',body:scripts.get(url.pathname)});
-     if(url.pathname==='/public/community-workspace.js')return route.fulfill({contentType:'application/javascript',body:['admin-session-boot.js','admin-layout.js','sales-live-finance.js','referral-payout-admin.js','business-overview.js','community.js'].map(f=>fs.readFileSync(path.join(__dirname,'../website-downloads',f),'utf8')).join('\n')});
+     if(url.pathname==='/public/community-workspace.js')return route.fulfill({contentType:'application/javascript',body:['admin-transfer.js','admin-session-boot.js','admin-layout.js','sales-live-finance.js','referral-payout-admin.js','business-overview.js','community.js'].map(f=>fs.readFileSync(path.join(__dirname,'../website-downloads',f),'utf8')).join('\n')});
      if(url.hostname==='panel.test')return route.fulfill({contentType:'text/html',body:url.pathname==='/setup'?'<!doctype html><title>Setup</title>':html});
      if(url.pathname==='/admin/auth_check'||(url.pathname.startsWith('/admin/')&&!route.request().headers().authorization))return route.fulfill({status:401,contentType:'application/json',body:JSON.stringify({success:false,error:'Admin authentication is required'})});
      return route.fulfill({status:503,contentType:'application/json',body:JSON.stringify({success:false,error:'Temporary outage'})});

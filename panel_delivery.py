@@ -8,6 +8,8 @@ from flask import send_file, make_response
 RELEASE='organised-mobile-panels-2026-11-17'
 
 def register_panel_delivery(app, root=None):
+    from admin_transfer import install as install_admin_transfer
+    install_admin_transfer(app)
     assets=Path(root) if root else Path(__file__).resolve().parent/'website-downloads'
     @app.get('/public/nairapips-gold-architecture.png')
     def luxury_architecture_asset():
@@ -29,7 +31,7 @@ def register_panel_delivery(app, root=None):
 
     @app.get('/public/community-workspace.js')
     def community_workspace_script():
-        response=make_response((assets/'admin-session-boot.js').read_text()+'\n'+(assets/'admin-layout.js').read_text()+'\n'+(assets/'sales-live-finance.js').read_text()+'\n'+(assets/'referral-payout-admin.js').read_text()+'\n'+(assets/'business-overview.js').read_text()+'\n'+(assets/'community.js').read_text());response.mimetype='application/javascript'
+        response=make_response((assets/'admin-transfer.js').read_text()+'\n'+(assets/'admin-session-boot.js').read_text()+'\n'+(assets/'admin-layout.js').read_text()+'\n'+(assets/'sales-live-finance.js').read_text()+'\n'+(assets/'referral-payout-admin.js').read_text()+'\n'+(assets/'business-overview.js').read_text()+'\n'+(assets/'community.js').read_text());response.mimetype='application/javascript'
         response.headers['Cache-Control']='no-store, max-age=0'
         response.headers['X-Content-Type-Options']='nosniff'
         return response
