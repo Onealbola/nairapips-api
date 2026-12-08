@@ -1,0 +1,31 @@
+const {chromium}=require('playwright'),fs=require('fs'),assert=require('assert');
+(async()=>{const browser=await chromium.launch({executablePath:'/usr/bin/chromium',headless:true,args:['--no-sandbox']});try{
+ const page=await browser.newPage();await page.clock.install();const errors=[];page.on('pageerror',e=>errors.push(e.message));
+ await page.setContent('<main id="content"><input id="draft" value="keep this draft"><div class="card"><h3>Affiliate Payout Requests</h3><table><thead></thead><tbody></tbody></table></div></main>');
+ await page.evaluate(()=>{
+  window.SESSION={token:'fixture',affiliatePayoutRequests:[]};window.calls=0;window.actions=[];window.fail=false;
+  window.rows=[{id:'np2:fixture',source:'trader_referral',partner_code:'REF',partner_name:'Example Trader <img src=x onerror=alert(1)>',amount:'7200',status:'pending',created_at:'2026-12-07T08:18:14Z'}];
+  window.api=async()=>{calls++;if(fail)throw Error('503');return {success:true,data:{requests:structuredClone(rows)}}};
+  window.updateAffiliatePayoutRequest=(id,status)=>actions.push([id,status]);
+ });
+ await page.addScriptTag({content:fs.readFileSync('website-downloads/referral-payout-admin.js','utf8')});
+ await page.waitForSelector('[data-referral-request]');
+ assert((await page.locator('tbody').textContent()).includes('7,200.00'));
+ assert((await page.locator('tbody').textContent()).includes('Trader referral'));
+ assert((await page.locator('tbody').textContent()).includes('07/12/2026'));
+ assert.equal(await page.locator('tbody img').count(),0);
+ await page.getByRole('button',{name:'Approve',exact:true}).click();assert.deepEqual(await page.evaluate(()=>actions),[['np2:fixture','approved']]);
+ await page.evaluate(()=>rows.push({id:'legacy',partner_name:'Another partner',amount:5000,status:'paid'}));
+ await page.clock.fastForward(30010);await page.waitForFunction(()=>SESSION.affiliatePayoutRequests.length===2);
+ assert.equal(await page.locator('tbody tr').count(),2);assert.equal(await page.locator('tbody tr').nth(1).locator('button').count(),0);
+ assert.equal(await page.locator('#draft').inputValue(),'keep this draft');
+ await page.evaluate(()=>fail=true);await page.getByRole('button',{name:'Refresh requests'}).click();
+ await page.waitForFunction(()=>document.querySelector('[data-referral-sync]').textContent.includes('Could not refresh'));
+ assert.equal(await page.locator('tbody tr').count(),2);
+ await page.evaluate(()=>{window.savedResolver=null;window.api=()=>new Promise(resolve=>window.savedResolver=resolve)});
+ await page.getByRole('button',{name:'Refresh requests'}).click();await page.waitForFunction(()=>savedResolver);
+ await page.evaluate(()=>{SESSION.token='different-session';savedResolver({data:{requests:[{id:'leak',partner_name:'PRIVATE PREVIOUS SESSION'}]}})});
+ await page.waitForTimeout(50);assert(!(await page.locator('tbody').textContent()).includes('PRIVATE PREVIOUS SESSION'));
+ assert.deepEqual(errors,[]);
+ console.log('PASS: referral requests render safely, review uses source ID, 30-second refresh preserves drafts, errors preserve confirmed rows, terminal actions hidden, and old-session responses are discarded.');
+}finally{await browser.close()}})().catch(e=>{console.error(e);process.exit(1)});

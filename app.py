@@ -60394,6 +60394,9 @@ _np_install_community(app, globals())
 from staff_access import install as _np_install_staff_access
 _np_install_staff_access(app, globals())
 
+from referral_payout_admin import install as _np_install_referral_payout_admin
+_np_install_referral_payout_admin(app, globals())
+
 # Start these existing workers only after every final assignment guard is installed.
 _np_start_lifecycle_worker_v40()
 _np_start_reset_autofire_v43()
