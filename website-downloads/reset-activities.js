@@ -2,8 +2,11 @@
 (function(){
 'use strict';
 if(window.NP_RESET_ACTIVITIES_RELEASE||typeof npRenderPreviousResetPanel!=='function')return;
-window.NP_RESET_ACTIVITIES_RELEASE='reset-activities-20261204-v2';
-let owner='',expanded=false;
+window.NP_RESET_ACTIVITIES_RELEASE='reset-activities-20261209-v3';
+let owner='',expanded=false,syncOwner='',syncMessage='',loading=false;
+function identity(){return currentOwner()+'|'+String(SESSION.auth_token||SESSION.token||'')}
+function syncText(){if(syncOwner!==identity()){syncOwner=identity();syncMessage='';}return syncMessage||'Check your available resets and payment updates.'}
+function toolbar(){const line=document.createElement('div');line.style.cssText='display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin:10px 0';const button=document.createElement('button');button.type='button';button.className='btn btn-gold';button.dataset.resetActivitiesRefresh='';button.textContent='Refresh resets';button.disabled=loading;const text=document.createElement('span');text.dataset.resetActivitiesSync='';text.textContent=syncText();line.append(button,text);return line;}
 function currentOwner(){return String(SESSION.data?.trader?.id||SESSION.trader?.id||'')}
 const style=document.createElement('style');style.textContent=`
 .np-reset-activities{border:1px solid #d4af3745;border-radius:16px;background:linear-gradient(135deg,#b18c2010,#101010);margin-bottom:18px;min-width:0;overflow:hidden}
@@ -24,13 +27,14 @@ function compact(panel){
  head.remove();
  for(const span of panel.querySelectorAll('span'))if(/Authority:/.test(span.textContent))span.remove();
  const details=document.createElement('details');details.className='np-reset-activities';details.dataset.resetActivities='';details.open=expanded;
- details.innerHTML='<summary aria-label="Activities: view resets"><span><span class="np-reset-activities-title">Activities</span><span class="np-reset-activities-sub">View your resets and payment updates</span></span><span class="np-reset-activities-meta"><span class="np-reset-activities-count">'+count+' reset'+(count===1?'':'s')+'</span><span class="np-reset-activities-arrow" aria-hidden="true">⌄</span></span></summary><div class="np-reset-activities-content"></div>';
+ details.innerHTML='<summary aria-label="Activities: view resets"><span><span class="np-reset-activities-title">Activities</span><span class="np-reset-activities-sub">View your resets and payment updates</span></span><span class="np-reset-activities-meta"><span class="np-reset-activities-count">'+(count?count+' reset'+(count===1?'':'s'):'Check resets')+'</span><span class="np-reset-activities-arrow" aria-hidden="true">⌄</span></span></summary><div class="np-reset-activities-content"></div>';
+ if(!panel.querySelector('[data-reset-activities-refresh]'))details.lastElementChild.append(toolbar());
  details.lastElementChild.append(...Array.from(panel.childNodes));
  return details;
 }
 const render=npRenderPreviousResetPanel;
 window.npRenderPreviousResetPanel=function(...args){
- const html=render.apply(this,args);if(!html)return html;
+ let html=render.apply(this,args);if(!html)html='<section><div class="np-smart-panel-head"><b>PREVIOUS / BREACHED ACCOUNTS · RESET & PAYMENT</b><span class="pill">0 ACTIONS</span></div></section>';
  const template=document.createElement('template');template.innerHTML=html;
  const panel=template.content.querySelector('section'),details=compact(panel);
  return details?details.outerHTML:html;
@@ -45,5 +49,19 @@ function enhance(){frame=0;for(const head of document.querySelectorAll('.np-smar
 function schedule(){if(!frame)frame=requestAnimationFrame(enhance)}
 function boot(){enhance();new MutationObserver(schedule).observe(document.body,{childList:true,subtree:true});}
 if(document.body)boot();else document.addEventListener('DOMContentLoaded',boot,{once:true});
+document.addEventListener('click',async event=>{
+ const button=event.target.closest?.('[data-reset-activities-refresh]');if(!button||loading)return;
+ const who=identity(),tid=currentOwner();if(!tid)return;loading=true;syncOwner=who;syncMessage='Checking reset eligibility…';
+ document.querySelectorAll('[data-reset-activities-refresh]').forEach(b=>b.disabled=true);document.querySelectorAll('[data-reset-activities-sync]').forEach(n=>n.textContent=syncMessage);
+ try{
+  const response=await safeFetchJson(API+'/trader_previous_reset_actions?trader_id='+encodeURIComponent(tid)+'&_t='+Date.now(),{cache:'no-store'},20000,false);
+  if(identity()!==who)return;
+  const rows=response?.actions||response?.data?.actions,diagnostics=response?.diagnostics||response?.data?.diagnostics||[];
+  if(response?.success===false||!Array.isArray(rows)||diagnostics.some(d=>d.error||d.status==='error'))throw Error('The complete reset list could not be verified. Please retry.');
+  SESSION.previousResetActions=rows;syncMessage=rows.length?'Reset eligibility updated.':'No reset or payment actions were returned for your accounts.';
+  if(typeof renderApp==='function'&&SESSION.currentTab==='dashboard')renderApp();
+ }catch(error){if(identity()===who)syncMessage='Reset records could not be refreshed. Please try again; existing records are retained.';}
+ finally{loading=false;if(identity()===who){document.querySelectorAll('[data-reset-activities-refresh]').forEach(b=>b.disabled=false);document.querySelectorAll('[data-reset-activities-sync]').forEach(n=>n.textContent=syncMessage);}}
+});
 document.addEventListener('toggle',event=>{const panel=event.target;if(panel.matches?.('[data-reset-activities]')&&panel.isConnected){owner=currentOwner();expanded=panel.open}},true);
 })();
