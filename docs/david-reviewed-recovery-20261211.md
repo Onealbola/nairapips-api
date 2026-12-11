@@ -1,0 +1,11 @@
+Owner-reviewed missing journal recovery — David Obi only
+
+Owner instruction: “Lets fix David's account update without cheating our system and also not cheating the customer.” Approval follows explicit disclosure that historical floating equity is unavailable. Scope is accounta6ae3d40-8c55-4f66-9da6-0c294bf8be96 / MT5486434007; originalcapital2.5m, phase1,5%highest_closed_balance_percent, frozenruleshash548e81ad8b803037e5e3b9fcb8298b69bb3dde5cb3bf0653d65e6e00a20f196b. No other used account is eligible for this path.
+
+Reviewed audit06:35:14UTC: reconciled fullbrokerhistory, highestclosedbalance2.5m/floor2.375m, no closed-history crossing, currentequity2488609.14abovefloor,8tradingdeals/2openpositions. Pastfloatinghistoryunavailable remains explicit; this is no past-breach clearance. Cloud and local journal unavailable; no monitoring event/breach marker found, registryLIVE, localbreach-latchcheck0matches. Windows72hr shutdown limit was independently removed and verified;41otheraccountsresumedupdates.
+
+Recovery script requires -Apply, runs a NEW isolated read-only audit, then inserts a journal only if missing. Exact account/rules/server/funding/ledger/floor/freshness/status checks must pass; existing journal/latch/closed-history crossing/currentfloorcrossing blocks. State uses brokerprovenpeak, original5%rule; freshhigherpeak raisesfloor. Unknownfloatinggapreviewmetadata is retained by normal assessment. Writes are atomic same-directory hardlink publication under existing account lock; existing file is never replaced. No worker stop/restart, broker trading command, price/rule edit or status mutation is introduced. Current audit report remains on Desktop.
+
+Backend companion: service-only private risk record will be inserted under the exact account key only if absent and canonical identity/active enrollment/frozen terms remain unchanged with no recorded breach event. No existing cloud state is overwritten. This is a reviewed initial durable reference, not a statement of current floating P&L or innocence during the gap. Normal workers must evaluate a fresh fullbrokerpeak/equity before account updates resume.
+
+Checks:6recoverytests +8audit tests +12delivery tests. Verify actual broker updates after user execution; do not claim restored from script launch alone.
