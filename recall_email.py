@@ -4,10 +4,12 @@ from datetime import datetime,timezone,timedelta
 from business_email import EMAIL,render as render_business
 from recalled_account_visibility import recalled
 
-RELEASE='recall-email-20261119-v1'
+RELEASE='recall-email-20261211-schema-v2'
 PREFIX='recall_email_v1:'
 CONTROL='recall_email_activation_v1'
-ACCOUNT_FIELDS='id,trader_id,mt5_login,account_status,archived_at,archive_reason,admin_note'
+# Production recall markers live in archive_reason. trader_accounts has no
+# admin_note column; requesting it prevents both collection and final checks.
+ACCOUNT_FIELDS='id,trader_id,mt5_login,account_status,archived_at,archive_reason'
 
 def now():return datetime.now(timezone.utc).isoformat()
 def stamp(value):

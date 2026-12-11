@@ -93,3 +93,17 @@ class RecallEmailTests(unittest.TestCase):
  def test_owner_and_admin_get_separate_valid_addresses_and_audit_entries(self):
   self.service.g['OWNER_ALERT_EMAIL']='owner@example.invalid';self.service.g['_log_email_bank']=Mock();self.enqueue();self.service.deliver(self.service.stored())
   payload=self.service.http.post.call_args.kwargs['json'];self.assertEqual(payload['bcc'],[{'email':'admin@example.invalid'},{'email':'owner@example.invalid'}]);self.assertEqual(self.service.g['_log_email_bank'].call_count,3)
+
+class ProductionProjectionTests(unittest.TestCase):
+ def test_recall_final_recipient_check_works_with_production_account_schema(self):
+  http=Mock();service=Notifier({'requests':http,'SUPABASE_URL':'https://db.invalid','SUPABASE_KEY':'fixture','BREVO_API_KEY':'fixture','FROM_EMAIL':'sender@example.invalid','ADMIN_ALERT_EMAIL':'admin@example.invalid'})
+  account=dict(id=AID,trader_id=TID,mt5_login='123456789',account_status='archived',archived_at='2026-12-11T06:17:37+00:00',archive_reason='[NP_MANAGEMENT_HOLD:ACTIVE] [NP_MH_ACCOUNT:'+AID+']')
+  def get(url,**kwargs):
+   if url.endswith('/trader_accounts'):
+    requested=set(kwargs['params']['select'].split(','))
+    if not requested<=set(account):raise RuntimeError('PostgREST column does not exist')
+    return Mock(json=lambda:[account])
+   return Mock(json=lambda:[dict(id=TID,name='Example Trader',email='trader@example.invalid')])
+  http.get.side_effect=get
+  message=service.prepare(dict(account_id=AID,trader_id=TID,mt5_login='123456789'))
+  self.assertEqual(message['recipient'],'trader@example.invalid');self.assertEqual(message['admin_copies'],['admin@example.invalid'])
