@@ -196,8 +196,17 @@ RELEASE='OWNER_REVIEWED_DAVID_20261211'
 
 def proposal(row,report,now=None):
     from equity_drawdown import spec,fingerprint,initial,evaluate,timestamp
-    now=now or datetime.now(timezone.utc);rules=spec(row)
+    now=now or datetime.now(timezone.utc)
+    # The public roster summary omits purchase_id/start_balance. The worker
+    # assesses the full server-issued nested record, so use that SAME record.
+    rules=row.get('drawdown_rules')
+    if not isinstance(rules,dict):raise ValueError('Complete worker frozen risk record is required')
     if rules['account_id']!=ACCOUNT or rules['mt5_login']!=LOGIN or fingerprint(rules)!=RULES_HASH:raise ValueError('Account or purchased risk rules differ from the reviewed account')
+    bound=dict(row)
+    if row.get('account_size') is not None and Decimal(str(row['account_size']))!=Decimal(rules['capital']):raise ValueError('Roster capital conflicts with frozen risk rules')
+    if not (bound.get('purchase_id') or bound.get('challenge_purchase_id')):bound['purchase_id']=rules['purchase_id']
+    if not bound.get('start_balance'):bound['start_balance']=rules['capital']
+    if fingerprint(spec(bound))!=RULES_HASH:raise ValueError('Roster summary conflicts with the full frozen risk record')
     if row.get('package_contract_id') or row.get('breached_at') or row.get('breach_at') or row.get('reset_consumed_at'):raise ValueError('Terminal or package account requires separate review')
     status=str(row.get('account_status') or row.get('status') or '').lower()
     if status!='assigned_active':raise ValueError('Current active assignment required')

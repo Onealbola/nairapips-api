@@ -8,10 +8,20 @@ from equity_drawdown import spec,fingerprint,evaluate,initial
 from plan_risk_controls import freeze
 NOW=datetime(2026,12,11,6,35,14,tzinfo=timezone.utc)
 def row():
- return dict(id=r.ACCOUNT,trader_id='a8d1bae2-a622-4f37-8ad9-5da706f7c5ba',purchase_id='01823c01-d84b-4d98-b0bf-cb45ebd1c54a',mt5_login=r.LOGIN,mt5_server='Exness-MT5Trial10',stage='phase1',start_balance=2500000,dd_limit_percent=5,monitoring_enabled=True,account_status='assigned_active',created_at='2026-12-10T19:04:45+00:00',journey_source=freeze('equity_trailing_v1:purchase_rule_continuity_v1',dict(daily_drawdown='0',payout_frequency='Daily',resets={'phase1':'6000'},trailing_formula='highest_closed_balance_percent')))
+ result=dict(id=r.ACCOUNT,trader_id='a8d1bae2-a622-4f37-8ad9-5da706f7c5ba',purchase_id='01823c01-d84b-4d98-b0bf-cb45ebd1c54a',mt5_login=r.LOGIN,mt5_server='Exness-MT5Trial10',stage='phase1',start_balance=2500000,dd_limit_percent=5,monitoring_enabled=True,account_status='assigned_active',created_at='2026-12-10T19:04:45+00:00',journey_source=freeze('equity_trailing_v1:purchase_rule_continuity_v1',dict(daily_drawdown='0',payout_frequency='Daily',resets={'phase1':'6000'},trailing_formula='highest_closed_balance_percent')))
+ result['drawdown_rules']=spec(result)
+ return result
 def report():
  return dict(login=r.LOGIN,server='Exness-MT5Trial10',observed_at=NOW.isoformat(),capital=2500000,balance=2467149.65,equity=2488609.14,floating_profit=21459.49,credit=0,funding_net='2500000',full_balance_ledger='2467149.65',replayed_balance='2467149.65',highest_closed_balance='2500000',closed_balance_floor='2375000',drawdown_limit_percent='5',audit_complete=True,full_ledger_reconciles=True,closed_history_replay_available=True,missing_floating_history_requires_review=True,historical_floating_equity_available=False,closed_history_floor_breached=False,first_closed_history_breach=None)
 class Tests(unittest.TestCase):
+ def test_real_roster_projection_uses_complete_worker_record(self):
+  projected=row();projected.pop('purchase_id');projected.pop('start_balance');projected['account_size']=2500000
+  state=r.proposal(projected,report(),NOW)
+  self.assertEqual(state['rules_hash'],r.RULES_HASH)
+  for change in ({'purchase_id':'00000000-0000-4000-8000-000000000001'},{'account_size':1500000},{'dd_limit_percent':6}):
+   with self.assertRaises(ValueError):r.proposal(dict(projected,**change),report(),NOW)
+  projected['drawdown_rules']=dict(projected['drawdown_rules'],limit='6')
+  with self.assertRaises(ValueError):r.proposal(projected,report(),NOW)
  def test_reviewed_rules_preserved_and_floating_gap_not_cleared(self):
   state=r.proposal(row(),report(),NOW)
   self.assertEqual(state['rules_hash'],fingerprint(spec(row())));self.assertEqual(state['highest_balance'],'2500000')
