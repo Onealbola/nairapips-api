@@ -60,6 +60,36 @@ def credentials(row):
     return candidates
 
 
+def replay_closed_history(deals,capital,limit):
+    """Diagnostic only: never turn incomplete floating history into clearance."""
+    capital,limit=Decimal(str(capital)),Decimal(str(limit))
+    if not capital.is_finite() or capital<=0 or not limit.is_finite() or not 0<limit<100:
+        raise ValueError('Exact purchased capital and drawdown limit required')
+    if deals is None:raise ValueError('Full broker history unavailable')
+    seen=set();events=[]
+    for d in deals:
+        if d.ticket in seen:raise ValueError('Duplicate broker history ticket')
+        seen.add(d.ticket)
+        at=getattr(d,'time_msc',None)
+        if not isinstance(at,int) or at<=0:raise ValueError('Broker deal ordering unavailable')
+        net=sum((Decimal(str(getattr(d,k,0) or 0)) for k in ('profit','commission','swap','fee')),Decimal(0))
+        if not net.is_finite():raise ValueError('Non-finite broker history amount')
+        events.append((at,int(d.ticket),int(d.type),net))
+    events.sort();balance=Decimal(0);peak=capital;funded=False;first=None
+    for at,ticket,kind,net in events:
+        if kind==3:
+            if net:raise ValueError('Credit history requires separate review')
+            continue
+        if not funded:
+            if kind!=2 or net!=capital:raise ValueError('Initial broker funding does not match purchased capital')
+            balance=net;funded=True;continue
+        if kind not in (0,1):raise ValueError('Additional balance adjustments require separate review')
+        balance+=net;peak=max(peak,balance);floor=peak*(1-limit/100)
+        if balance<=floor and first is None:first=dict(ticket=ticket,time_msc=at,balance=str(balance),floor=str(floor))
+    if not funded:raise ValueError('Initial broker funding unavailable')
+    return dict(closed_history_replay_available=True,replayed_balance=str(balance),highest_closed_balance=str(peak),closed_balance_floor=str(peak*(1-limit/100)),drawdown_limit_percent=str(limit),closed_history_floor_breached=first is not None,first_closed_history_breach=first,missing_floating_history_requires_review=True)
+
+
 def main():
     import MetaTrader5 as mt5
     worker,production,audit_root,snapshot,login,output=map(str,sys.argv[1:])
@@ -85,7 +115,7 @@ def main():
         server_file=data/'config'/'servers.dat'
         if server_file.is_file():shutil.copy2(server_file,root/'config'/'servers.dat')
     sys.path.insert(0,str(Path(worker).parent))
-    from plan_risk_controls import broker_daily_realised,daily_percent
+    from plan_risk_controls import broker_daily_realised,daily_percent,frozen_terms
     report=None;best_report=None
     try:
         for role,password in credentials(row):
@@ -106,6 +136,12 @@ def main():
                     if not exact(after,row) or abs(float(after.balance)-float(before.balance))>.01:time.sleep(.25);continue
                     summary=ledger_summary(deals,after.balance)
                     candidate=dict(login=login,server=after.server,observed_at=observed.isoformat(),capital=row.get('start_balance') or row.get('account_size'),balance=after.balance,equity=after.equity,floating_profit=after.profit,credit=after.credit,daily_percent=str(daily_percent(row)),daily_realised=str(daily) if daily is not None else None,daily_reader_error=daily_error,open_positions=None if positions is None else len(positions),pending_orders=None if orders is None else len(orders),**summary)
+                    try:
+                        if (frozen_terms(row) or {}).get('trailing_formula')!='highest_closed_balance_percent':raise ValueError('Closed-balance replay does not match purchased formula')
+                        replay=replay_closed_history(deals,candidate['capital'],row.get('dd_limit_percent'))
+                        if abs(Decimal(replay['replayed_balance'])-Decimal(str(after.balance)))>Decimal('.01'):raise ValueError('Replayed broker ledger does not reconcile')
+                        candidate.update(replay,current_equity_floor_breached=Decimal(str(after.equity))<=Decimal(replay['closed_balance_floor']))
+                    except (ValueError,TypeError,ArithmeticError):candidate.update(closed_history_replay_available=False,closed_history_replay_error='Broker history or purchased limit requires review',missing_floating_history_requires_review=True)
                     candidate['audit_complete']=bool(summary['full_ledger_reconciles'] and daily is not None and positions is not None and orders is not None)
                     best_report=candidate
                     if candidate['audit_complete']:report=candidate;break
@@ -129,7 +165,6 @@ if __name__=='__main__':
         detail=str(exc) if isinstance(exc,ValueError) else type(exc).__name__
         print('Read-only audit did not complete: '+detail,flush=True)
         sys.exit(1)
-
 '@
 $probe=Join-Path $env:TEMP ('NP-Isolated-Audit-'+[guid]::NewGuid()+'.py')
 $output=Join-Path ([Environment]::GetFolderPath('Desktop')) ('NairaPips-Isolated-Audit-'+$Login+'.json')
