@@ -1,21 +1,19 @@
-## Requested behavior
+## Current production behavior
 
-Owner explicitly requested automatic removal of unused MT5 pool accounts marked stale. The existing dashboard and API freshness rule is more than seven days from `created_at`. This is inventory cleanup, not broker-account deletion.
+Cleanup runs every five minutes and removes only unused pool inventory older than FOUR days, matching the final V80 assignment authority and dashboard `npMT5Freshness` default. The initial seven-day implementation used a superseded constant near the top of app.py. This was an implementation mistake and was corrected after the owner reported six stale accounts.
 
-## Prepared implementation
+Assigned fields, ownership/archives/purchases/trader history, duplicate logins, package verification links and prior monitoring all prevent deletion. Phase and funded inventory use the same rule. MT5 broker accounts are not closed; only unused pool inventory is deleted. Audit records contain no passwords.
 
-`migrations/20261214_stale_unused_mt5_cleanup.sql` installs a database job every five minutes, at most 100 removals per run. The function accepts only unused inventory statuses (including explicit `stale`), older than seven days, with no assignment or archive fields. Missing dates, empty logins, duplicate logins and any links in the ownership, archive, purchase, trader, monitoring or package verification ledgers prevent deletion. Both phase and funded inventory use the same rule.
+## Monitoring history performance and protection
 
-Short transaction locks serialize removal against assignment/history writes. Lock timeout is one second; scheduled statement timeout is 15 seconds. A failed run rolls back its deletions and audit insert together. The audit stores identifiers, account size, class and timestamps, never passwords. Only service-role callers may invoke the function; audit access is restricted.
+Repeated trimmed-login scans over approximately 1.2 million monitoring events and 0.5 million snapshots exceeded the cleanup deadline. Initial index attempts rolled back. Final implementation uses `mt5_pool_used_login_history`, a normalized, indexed login ledger backfilled from BOTH existing monitoring tables. Triggers on both tables capture new or changed logins. The cleanup function returns zero while `mt5_pool_cleanup_history_state.ready` is false. Historical monitoring protection is retained without recurrent full scans or locks on monitoring tables.
 
-The migration first runs 20 temporary fixture checks against the same function: only stale unused rows are removed; fresh, boundary, invalid-date, assigned, duplicate and linked rows remain; subsequent cleanup is idempotent. These checks must succeed in PostgreSQL before the production function/job is installed.
+Registry schema/triggers: `20261216_mt5_cleanup_history_registry.sql`. Final function and temporary PostgreSQL regression fixtures: `20261216_mt5_cleanup_indexed_history.sql`. The migration validates protection for fresh/boundary dates, assignments, ownership links, archives, purchases, trader mirrors, monitoring, package links, duplicates, missing dates, and idempotency. It also verifies that unready monitoring history blocks cleanup.
 
-## Activation status
+For a new installation, install registry/triggers first; backfill distinct nonempty btrim(mt5_login) from monitoring_events and monitoring_snapshots with INSERT ... ON CONFLICT DO NOTHING; only after BOTH backfills succeed set readiness true and enable the named cron job through cron.alter_job. Never mark the registry ready before both source ledgers are included. Existing production initialization is complete.
 
-Initial attempts failed. Supabase migration returned `Failed to initialise history table: Connection terminated due to connection timeout`. The subsequent read-only activation check also timed out. Do not report tests passed, removals occurred, or the schedule enabled until database verification succeeds. No application deployment is needed for this database-only job.
+## Verified outcome, 16 December 2026
 
-Verify `public.np_cleanup_stale_unused_mt5()`, the named cron job `nairapips-stale-unused-mt5-cleanup`, its successful run details and `mt5_pool_cleanup_log` after activation. Reapplying the migration replaces the function and updates the named cron schedule.
+Audit confirms TEN stale unused accounts removed at 10:25 UTC: 486433541, 486433572, 477983995, 477984000, 486439570, 486439610, 477988544, 486441524, 486441529, 486441532. The remaining old available row, 477075889, has assignment, ownership, archive and monitoring history and was preserved.
 
-## Activation verified
-
-Subsequent migration succeeded, including all temporary PostgreSQL safeguard assertions. Verified cron job `nairapips-stale-unused-mt5-cleanup`, schedule `*/5 * * * *`, active=true. Immediate production invocation returned 0 eligible removals. The cleanup is active; no removal was needed on that invocation. Assigned/history protections remain enforced in the installed function.
+Final verified state: job active=true, schedule */5 * * * *, history ready=true, two enabled monitoring-history triggers, installed cleanup uses the indexed history ledger. Subsequent immediate invocation returned zero because qualifying rows had already been removed. Pool assigned count increased from 1200 to 1204 during normal business; cleanup never targets assigned status. No trader-account deletion or broker trading action was performed.

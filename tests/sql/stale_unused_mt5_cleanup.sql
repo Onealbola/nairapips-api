@@ -1,3 +1,7 @@
+-- Transactional regression checks: all fixtures live only in pg_temp.
+CREATE TEMP TABLE mt5_pool_used_login_history(mt5_login text PRIMARY KEY);
+CREATE TEMP TABLE mt5_pool_cleanup_history_state(singleton boolean PRIMARY KEY,ready boolean);
+INSERT INTO pg_temp.mt5_pool_cleanup_history_state VALUES(true,false);
 CREATE TEMP TABLE mt5_pool (id uuid PRIMARY KEY,mt5_login text,pool_class text,account_size numeric,created_at timestamptz,status text,assigned_trader_id uuid,trader_account_id uuid,assigned_at timestamptz,archived_at timestamptz,assigned_trader_name text,assigned_email text,archive_reason text);
 CREATE TEMP TABLE trader_accounts (mt5_pool_id uuid,mt5_login text);
 CREATE TEMP TABLE mt5_account_archives (mt5_login text);
@@ -15,15 +19,15 @@ SET lock_timeout = '1s'
 AS $cleanup$
 DECLARE removed integer;
 BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pg_temp.mt5_pool_cleanup_history_state WHERE singleton AND ready) THEN RETURN 0; END IF;
     -- Serialize against inventory claims AND history inserts. A busy database
     -- skips this run via the scheduler's short lock timeout; it never guesses.
     LOCK TABLE pg_temp.mt5_pool IN SHARE ROW EXCLUSIVE MODE;
     LOCK TABLE pg_temp.trader_accounts, pg_temp.mt5_account_archives,
-        pg_temp.challenge_purchases, pg_temp.traders, pg_temp.monitoring_events,
-        pg_temp.monitoring_snapshots, pg_temp.np_package_pool_verifications IN SHARE MODE;
+        pg_temp.challenge_purchases, pg_temp.traders, pg_temp.np_package_pool_verifications IN SHARE MODE;
     WITH candidates AS (
         SELECT m.id FROM pg_temp.mt5_pool m
-        WHERE m.created_at < now() - interval '7 days'
+        WHERE m.created_at < now() - interval '4 days'
           AND lower(btrim(coalesce(m.status,''))) IN ('available','unused','new','ready','open','','stale')
           AND nullif(btrim(m.mt5_login),'') IS NOT NULL
           AND m.assigned_trader_id IS NULL AND m.trader_account_id IS NULL
@@ -36,9 +40,8 @@ BEGIN
           AND NOT EXISTS (SELECT 1 FROM pg_temp.mt5_account_archives a WHERE btrim(a.mt5_login)=btrim(m.mt5_login))
           AND NOT EXISTS (SELECT 1 FROM pg_temp.challenge_purchases a WHERE btrim(a.mt5_login)=btrim(m.mt5_login))
           AND NOT EXISTS (SELECT 1 FROM pg_temp.traders a WHERE btrim(a.mt5_login)=btrim(m.mt5_login))
-          AND NOT EXISTS (SELECT 1 FROM pg_temp.monitoring_events a WHERE btrim(a.mt5_login)=btrim(m.mt5_login))
-          AND NOT EXISTS (SELECT 1 FROM pg_temp.monitoring_snapshots a WHERE btrim(a.mt5_login)=btrim(m.mt5_login))
           AND NOT EXISTS (SELECT 1 FROM pg_temp.np_package_pool_verifications a WHERE a.pool_id=m.id)
+          AND NOT EXISTS (SELECT 1 FROM pg_temp.mt5_pool_used_login_history a WHERE a.mt5_login=btrim(m.mt5_login))
         ORDER BY m.created_at, m.id LIMIT 100
     ), deleted AS (
         DELETE FROM pg_temp.mt5_pool m USING candidates c WHERE m.id=c.id
@@ -69,7 +72,10 @@ UPDATE pg_temp.mt5_pool SET mt5_login='' WHERE mt5_login='test-16';
 UPDATE pg_temp.mt5_pool SET status='assigned' WHERE mt5_login='test-17';
 UPDATE pg_temp.mt5_pool SET status='stale' WHERE mt5_login='test-18';
 INSERT INTO pg_temp.trader_accounts SELECT id,NULL FROM pg_temp.mt5_pool WHERE mt5_login='test-19';
-UPDATE pg_temp.mt5_pool SET created_at=now()-interval '7 days' WHERE mt5_login='test-20';
+UPDATE pg_temp.mt5_pool SET created_at=now()-interval '4 days' WHERE mt5_login='test-20';
+INSERT INTO pg_temp.mt5_pool_used_login_history SELECT mt5_login FROM pg_temp.monitoring_events UNION SELECT mt5_login FROM pg_temp.monitoring_snapshots;
+DO $ready$ BEGIN IF pg_temp.np_cleanup_stale_unused_mt5()<>0 THEN RAISE EXCEPTION 'Not-ready cleanup must be blocked'; END IF; END; $ready$;
+UPDATE pg_temp.mt5_pool_cleanup_history_state SET ready=true;
 DO $assert$
 BEGIN
  IF pg_temp.np_cleanup_stale_unused_mt5() <> 2 THEN RAISE EXCEPTION 'Expected only stale unused fixture rows 1 and 18 removed'; END IF;
