@@ -4,6 +4,13 @@ from flask import Flask,jsonify
 from panel_delivery import register_panel_delivery,RELEASE
 
 class PanelDeliveryTests(unittest.TestCase):
+    def test_existing_trader_loader_delivers_payout_interaction_repair(self):
+        response=self.client.get('/public/trader-catalogue.js')
+        self.assertEqual(response.status_code,200)
+        self.assertIn('no-store',response.headers['Cache-Control'])
+        self.assertIn(b'payout-interaction-20261216-v1',response.data)
+        self.assertGreater(response.data.index(b'payout-interaction-20261216-v1'),response.data.index(b'Payout targets apply'))
+
     def test_existing_admin_remote_loader_delivers_purchase_layout(self):
         response=self.client.get('/public/community-workspace.js')
         self.assertEqual(response.status_code,200)
