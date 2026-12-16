@@ -12,6 +12,10 @@ The migration first runs 20 temporary fixture checks against the same function: 
 
 ## Activation status
 
-NOT confirmed active. Supabase migration returned `Failed to initialise history table: Connection terminated due to connection timeout`. The subsequent read-only activation check also timed out. Do not report tests passed, removals occurred, or the schedule enabled until database verification succeeds. No application deployment is needed for this database-only job.
+Initial attempts failed. Supabase migration returned `Failed to initialise history table: Connection terminated due to connection timeout`. The subsequent read-only activation check also timed out. Do not report tests passed, removals occurred, or the schedule enabled until database verification succeeds. No application deployment is needed for this database-only job.
 
 Verify `public.np_cleanup_stale_unused_mt5()`, the named cron job `nairapips-stale-unused-mt5-cleanup`, its successful run details and `mt5_pool_cleanup_log` after activation. Reapplying the migration replaces the function and updates the named cron schedule.
+
+## Activation verified
+
+Subsequent migration succeeded, including all temporary PostgreSQL safeguard assertions. Verified cron job `nairapips-stale-unused-mt5-cleanup`, schedule `*/5 * * * *`, active=true. Immediate production invocation returned 0 eligible removals. The cleanup is active; no removal was needed on that invocation. Assigned/history protections remain enforced in the installed function.
