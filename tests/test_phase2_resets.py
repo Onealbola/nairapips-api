@@ -122,6 +122,28 @@ class Phase2ResetTests(unittest.TestCase):
   self.child=None
   with self.assertRaises(ValueError):self.assign()
   self.base_assign.assert_not_called()
+ def test_consumed_ancestor_does_not_block_a_separately_paid_current_source(self):
+  self.enable();self.paid()
+  previous=dict(self.a,id='previous-source',mt5_login='previous-login',
+   archive_reason='BREACH | reset_consumed replacement_account_id=source replacement_mt5=old')
+  self.chain.insert(1,previous)
+  self.assign();self.base_assign.assert_called_once()
+  self.assertIn('reset_consumed',previous['archive_reason'])
+  self.order['payment_status']='pending'
+  self.base_assign.reset_mock()
+  with self.assertRaises(ValueError):self.assign()
+  self.base_assign.assert_not_called()
+ def test_phase1_paid_replacement_after_consumed_ancestor_is_exact_once(self):
+  self.a['stage']='phase1';self.chain.remove(self.parent);self.paid()
+  self.order['admin_note']='[NP_RESET_REQUEST:source:purchase:phase1] [NP_ENTITLEMENT:challenge_reset_paid:order]'
+  self.g['_np_reset_order_refs_v43']=lambda o:dict(source_account_id='source',parent_purchase_id='purchase',stage='phase1')
+  self.chain.insert(0,dict(self.a,id='prior',mt5_login='prior-login',archive_reason='reset_consumed replacement_account_id=source replacement_mt5=old'))
+  def assign():return self.g['_assign_mt5_to_trader']({'id':'owner'},{'id':'fresh'},'phase1',self.p,{'role':'system'},'RESET order=order source=source')
+  assign();self.base_assign.assert_called_once()
+  self.a['archive_reason']+=' | reset_consumed replacement_account_id=fresh replacement_mt5=new'
+  self.base_assign.reset_mock()
+  with self.assertRaises(ValueError):assign()
+  self.base_assign.assert_not_called()
  def test_legacy_routes_keep_their_existing_policy(self):
   self.p['journey_source']='legacy';self.assertEqual(self.policy()['reason'],'reset_not_available')
  def test_real_payment_creation_approval_inventory_retry_and_consumption_flow(self):

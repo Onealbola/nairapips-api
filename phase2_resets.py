@@ -68,7 +68,11 @@ def install(g):
         verified=[]
         for source in real:
             if source.get('stage')!=stage or not g['_np_reset_account_is_breached'](source):continue
-            if consumed(source):return False
+            # A consumed ancestor cannot provide another reset entitlement, but
+            # it must not veto a different, freshly paid source in this journey.
+            # The current source still needs its own exact approved proof and
+            # must be the only unconsumed verified entitlement below.
+            if consumed(source):continue
             if str(source.get('purchase_id'))!=str(purchase['id']) or str(source.get('trader_id'))!=str(purchase['trader_id']):return False
             markers=re.findall(r'\[NP_ENTITLEMENT:'+kind+r':([^\]]+)\]',str(source.get('archive_reason') or ''),re.I)
             for oid in set(markers):
