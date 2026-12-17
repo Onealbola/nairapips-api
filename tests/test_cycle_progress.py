@@ -5,6 +5,49 @@ from cycle_progress import progress_report,read_progress,register_cycle_progress
 from test_limited_cycle_safety import DB
 
 class ProgressTests(unittest.TestCase):
+    def test_scoped_route_authenticates_and_validates_id_before_reading(self):
+        app=Flask(__name__);authorized=[False]
+        register_cycle_progress(app,self.guard,lambda:({},None) if authorized[0] else (None,(jsonify(success=False),401)))
+        with app.test_client() as c:
+            self.assertEqual(c.get('/admin/funded_cycle_progress?payout_id=invalid').status_code,401)
+            authorized[0]=True
+            self.assertEqual(c.get('/admin/funded_cycle_progress?payout_id=invalid').status_code,400)
+        self.assertEqual(self.db.writes,[])
+    def test_scoped_action_reads_only_the_exact_purchase_and_complete_cycle_ledger(self):
+        self.payout('a','old-paid');self.payout('b','request','pending')
+        self.db.tables['challenge_purchases'].append(dict(self.p,id='unrelated',trader_id='other'))
+        calls=[];original=self.db.get
+        def recorded(url,params,**kw):
+            calls.append((url.rsplit('/',1)[-1],dict(params)))
+            return original(url,params,**kw)
+        self.db.get=recorded
+        report=read_progress(self.guard,payout_id='request')
+        self.assertEqual(len(report['purchases']),1)
+        self.assertEqual(report['purchases'][0]['paid'],1)
+        self.assertEqual(report['purchases'][0]['reserved'],1)
+        self.assertFalse(report['payouts']['request']['blocked'])
+        purchase_reads=[p for t,p in calls if t=='challenge_purchases']
+        self.assertTrue(purchase_reads)
+        self.assertTrue(all(p.get('id')=='eq.purchase' and 'or' not in p for p in purchase_reads))
+        self.assertEqual(self.db.writes,[])
+
+    def test_scoped_cycle_limit_and_identity_checks_remain_enforced(self):
+        self.p['payout_cycles']=1
+        self.payout('a','paid');self.payout('b','request','pending')
+        self.assertTrue(read_progress(self.guard,payout_id='request')['payouts']['request']['blocked'])
+        self.db.tables['payouts'][-1]['trader_id']='wrong-owner'
+        with self.assertRaises(ValueError):read_progress(self.guard,payout_id='request')
+        self.db.fail=True
+        with self.assertRaises(TimeoutError):read_progress(self.guard,payout_id='request')
+
+    def test_scoped_legacy_purchase_is_verified_without_inventing_a_cycle_limit(self):
+        self.p['payout_cycles']=None;self.payout('b','request','pending')
+        report=read_progress(self.guard,payout_id='request')
+        self.assertIsNone(report['purchases'][0]['limit'])
+        self.assertTrue(report['purchases'][0]['verified'])
+        self.assertFalse(report['payouts']['request']['blocked'])
+        self.assertEqual(self.db.writes,[])
+
     def test_retired_purchase_has_no_remaining_entitlement_or_renewal(self):
         self.p['lifecycle_state']='retired_two_lives';self.payout('a','paid')
         r=self.report();self.assertEqual(r['purchases'][0]['remaining'],0);self.assertEqual(r['purchases'][0]['status'],'inactive');self.assertTrue(r['payouts']['paid']['renewal_blocked']);self.assertEqual(self.db.writes,[])

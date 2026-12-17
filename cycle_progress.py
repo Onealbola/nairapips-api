@@ -2,14 +2,15 @@
 from collections import defaultdict
 import re
 from datetime import datetime, timezone
-from flask import jsonify
+from flask import jsonify, request
+from uuid import UUID
 from limited_cycle_safety import OPEN
 
 RELEASE='final-funded-cycle-explicit-2026-10-25'
 # Owner-requested historical display only; this does not grant or cap cycles.
 LEGACY_DISPLAY_PURCHASE_IDS={'4e4c7880-5593-4ffd-8c1a-2c531635d71f'}
 
-def progress_report(guard, purchases, accounts, payouts):
+def progress_report(guard, purchases, accounts, payouts, include_unlimited=False):
     by_purchase=defaultdict(list);by_account=defaultdict(list)
     for a in accounts:by_purchase[str(a.get('purchase_id'))].append(a)
     for p in payouts:by_account[str(p.get('trader_account_id'))].append(p)
@@ -24,9 +25,9 @@ def progress_report(guard, purchases, accounts, payouts):
             continue
         if purchase.get('payout_cycles') in (None,0):
             open_plan=(purchase.get('payout_cycles')==0 and purchase.get('account_size') in (500000,1000000,2000000) and purchase.get('challenge_journey')==['phase1','funded'])
-            if pid not in LEGACY_DISPLAY_PURCHASE_IDS and not open_plan:continue
+            if not include_unlimited and pid not in LEGACY_DISPLAY_PURCHASE_IDS and not open_plan:continue
             relevant=[p for p in ledger if str(p.get('status') or '').lower() in OPEN|{'paid'} or p.get('paid_at')]
-            if not relevant and not open_plan:continue
+            if not include_unlimited and not relevant and not open_plan:continue
             paid=set();reserved=set();verified=True
             by_id={str(a['id']):a for a in scope}
             for payout in relevant:
@@ -72,10 +73,23 @@ def progress_report(guard, purchases, accounts, payouts):
             'purchases':result,'payouts':payout_map,'counts':{'tracked':len(result),'completed':sum(r['completed'] for r in result),
             'review_required':sum(not r['verified'] for r in result)}}
 
-def read_progress(guard, trader_id=None):
+def read_progress(guard, trader_id=None, payout_id=None):
     params={'or':'(payout_cycles.gt.0,and(payout_cycles.eq.0,account_size.in.(500000,1000000,2000000)),id.in.('+','.join(sorted(LEGACY_DISPLAY_PURCHASE_IDS))+'))','select':'id,trader_id,trader_name,plan_name,payout_cycles,lifecycle_state,account_size,challenge_journey'}
+    if payout_id:
+        targets=guard.rows('payouts',{'id':'eq.'+str(payout_id),'select':'id,trader_id,trader_account_id,mt5_login,status,paid_at'})
+        if len(targets)!=1:raise ValueError('Exact payout is unavailable')
+        target=targets[0]
+        sources=guard.rows('trader_accounts',{'id':'eq.'+str(target.get('trader_account_id') or ''),'select':'id,purchase_id,trader_id,stage,mt5_login'})
+        if len(sources)!=1:raise ValueError('Exact payout account is unavailable')
+        source=sources[0]
+        if (str(source.get('trader_id'))!=str(target.get('trader_id')) or str(source.get('stage')).lower()!='funded'
+                or not source.get('purchase_id') or not source.get('mt5_login') or str(source['mt5_login'])!=str(target.get('mt5_login'))):
+            raise ValueError('Exact payout ownership could not be verified')
+        params.pop('or');params['id']='eq.'+str(source['purchase_id'])
+        params['trader_id']='eq.'+str(target['trader_id'])
     if trader_id:params['trader_id']='eq.'+str(trader_id)
     purchases=guard.rows('challenge_purchases',params)
+    if payout_id and len(purchases)!=1:raise ValueError('Exact payout purchase is unavailable')
     if trader_id:
         purchases=[p for p in purchases if str(p.get('trader_id'))==str(trader_id)]
     accounts=[]
@@ -86,7 +100,11 @@ def read_progress(guard, trader_id=None):
     for start in range(0,len(accounts),100):
         ids=','.join(str(a['id']) for a in accounts[start:start+100])
         payouts.extend(guard.rows('payouts',{'trader_account_id':'in.('+ids+')','select':'id,trader_id,trader_account_id,mt5_login,status,paid_at'}))
-    return progress_report(guard,purchases,accounts,payouts)
+    if payout_id and not any(str(p['id'])==str(payout_id) for p in payouts):
+        raise ValueError('Exact payout is missing from complete purchase history')
+    report=progress_report(guard,purchases,accounts,payouts,include_unlimited=bool(payout_id))
+    if payout_id and str(payout_id) not in report['payouts']:raise ValueError('Payout cycle verification is incomplete')
+    return report
 
 def register_cycle_progress(app, guard, require_admin):
     @app.get('/funded_cycle_progress_version')
@@ -96,8 +114,12 @@ def register_cycle_progress(app, guard, require_admin):
     def cycle_progress():
         _,error=require_admin()
         if error is not None:return error
+        payout_id=request.args.get('payout_id')
+        if payout_id:
+            try:UUID(payout_id)
+            except ValueError:return jsonify(success=False,error='A valid payout ID is required'),400
         try:
-            response=jsonify(success=True,data=read_progress(guard))
+            response=jsonify(success=True,data=read_progress(guard,payout_id=payout_id))
             response.headers['Cache-Control']='no-store'
             return response
         except Exception:

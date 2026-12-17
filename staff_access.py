@@ -15,6 +15,7 @@ ADMIN_LEGACY=['/account_truth_v116', '/activate_trader', '/admin_bootstrap', '/a
 
 # Read feeds used by several modules. Mutations never inherit these read grants.
 READ_SHARING={
+ '/admin/funded_cycle_progress':{'payouts','purchases','funded'},
  '/admin/finance_source':{'purchases','payouts','revenue','salesOutcomes'},
  '/admin/traders_count':{'overview','traders','actions'},
  '/admin/offer_performance':{'offers','offerStrategies'},

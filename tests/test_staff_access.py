@@ -15,11 +15,18 @@ class MemoryStore:
   if method=='delete':return self.rows.pop(i)
   row=self.rows.setdefault(i,dict(id=i));row.update(payload);return {k:v for k,v in row.items() if k!='password'}
 class AccessTests(unittest.TestCase):
+ def test_payout_view_can_verify_cycles_without_granting_funded_mutations(self):
+  self.store.rows[1]['permissions']={'payouts':'view'}
+  with self.app.test_client() as c:
+   self.assertEqual(c.get('/admin/funded_cycle_progress?payout_id=fixture',headers={'Authorization':'staff'}).status_code,200)
+   self.assertEqual(c.post('/admin/funded_cycle_progress',headers={'Authorization':'staff'}).status_code,403)
+   self.store.rows[1]['permissions']={'support':'view'}
+   self.assertEqual(c.get('/admin/funded_cycle_progress',headers={'Authorization':'staff'}).status_code,403)
  def setUp(self):
   self.app=Flask(__name__);self.store=MemoryStore()
   self.ns={'_require_admin':lambda:None,'_request_admin_auth':lambda:({'id':'bootstrap-super-admin','role':'super_admin'} if request.headers.get('Authorization')=='owner' else {'id':'1','role':'admin'} if request.headers.get('Authorization')=='staff' else None),'_audit_safe':Mock()}
   for path,endpoint,methods in [('/staff_members','staff_members',['GET']),('/staff_members','create_staff_member',['POST']),('/staff_members/update','update_staff_member',['POST']),('/staff_members/status','staff_member_status',['POST']),('/staff_members/password','staff_member_password',['POST']),('/staff_members/delete','staff_member_delete',['POST'])]:self.app.add_url_rule(path,endpoint,lambda:jsonify(old=True),methods=methods)
-  for path in ['/support_tickets','/reply_support_ticket','/delete_trader','/traders','/admin/account_state','/admin/unknown','/admin_bootstrap','/challenge_plans','/announcements','/trader_accounts','/engine_ingest']:
+  for path in ['/admin/funded_cycle_progress','/support_tickets','/reply_support_ticket','/delete_trader','/traders','/admin/account_state','/admin/unknown','/admin_bootstrap','/challenge_plans','/announcements','/trader_accounts','/engine_ingest']:
    self.app.add_url_rule(path,path,lambda:jsonify(success=True,traders=[{'id':'customer'}],users=[1],data=[1],accounts=[1],trader_accounts=[1],staff_members=[1],challenge_purchases=[1],counts={'traders':1,'purchases':1}),methods=['GET','POST'])
   install(self.app,self.ns,self.store);self.client=self.app.test_client()
  def call(self,path,method='GET',who='staff',**kwargs):return self.client.open(path,method=method,headers={'Authorization':who} if who else {},**kwargs)
