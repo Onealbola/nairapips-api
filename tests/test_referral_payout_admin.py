@@ -46,6 +46,11 @@ class Tests(unittest.TestCase):
   self.assertEqual(rows[0]['id'],PREFIX+RID);self.assertEqual(rows[0]['amount'],'7200.00');self.assertEqual(rows[0]['partner_name'],'Example Trader');self.assertEqual(rows[0]['partner_code'],'EXAMPLE');self.assertEqual(rows[1]['id'],'legacy-id');self.assertEqual(self.store.writes,[])
  def test_list_failure_is_not_successful_empty_requests(self):
   self.store.fail=True;r=self.get();self.assertEqual(r.status_code,503);self.assertFalse(r.json['success']);self.assertNotIn('data',r.json)
+ def test_security_hold_cannot_be_approved_or_marked_paid(self):
+  self.store.current[0]['status']='security_hold'
+  for target in ('approved','paid'):
+   self.assertEqual(self.update(target).status_code,409)
+  self.assertEqual(self.store.writes,[])
  def test_both_read_and_update_require_admin(self):
   self.assertEqual(self.client.get('/affiliate_payout_requests').status_code,401)
   self.assertEqual(self.client.post('/update_affiliate_payout_request',json={'id':PREFIX+RID,'status':'paid'}).status_code,401);self.assertEqual(self.store.writes,[])

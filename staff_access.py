@@ -1,5 +1,7 @@
 """Live staff permissions and owner-managed checkbox access. No financial writes."""
 import json,re
+from datetime import datetime,timezone
+from staff_credentials import new_password_hash
 from pathlib import Path
 from flask import request,jsonify,g
 
@@ -7,7 +9,7 @@ MODULES=json.loads(Path(__file__).with_name('staff_modules.json').read_text())
 IDS={m['id'] for m in MODULES}
 LEVELS={'view':1,'edit':2,'manage':3}
 ALIASES={'phaseassignment':'phaseAssign','phase_assignment':'phaseAssign','businessSettings':'settings'}
-SAFE_FIELDS='id,username,name,email,role,permissions,status,created_at,last_login_at'
+SAFE_FIELDS='id,username,name,email,role,permissions,status,created_at,last_login_at,updated_at'
 OWNERS={'super_admin','superadmin','owner'}
 COMMON={'/audit_event','/admin/auth_check','/admin/staff_session','/admin/staff_module_catalog','/admin_bootstrap','/admin_fast_refresh','/admin_live_bootstrap','/admin_logout'}
 
@@ -122,7 +124,11 @@ class StaffStore:
         if id is not None:kwargs['params']={'id':'eq.'+str(id)}
         if expected is not None:
             kwargs.setdefault('params',{}).update({'permissions':('is.null' if expected.get('permissions') is None else 'eq.'+json.dumps(expected['permissions'],sort_keys=True,separators=(',',':'))),'status':'eq.'+str(expected.get('status') or ''),'role':'eq.'+str(expected.get('role') or '')})
-        if payload is not None:kwargs['json']=payload
+        if payload is not None:
+            payload=dict(payload)
+            if 'password' in payload:payload['password']=new_password_hash(payload['password'])
+            payload['updated_at']=datetime.now(timezone.utc).isoformat()
+            kwargs['json']=payload
         try:
             r=getattr(self.http,method)(self.url,**kwargs);r.raise_for_status();rows=r.json()
             if rows==[] and expected is not None:raise StaffConflict('This staff record changed in another session. Reload it before saving.')
@@ -143,6 +149,11 @@ def install(app,ns,store=None):
         else:
             staff=store.read(token.get('id'))
             if not staff or str(staff.get('status','')).lower()!='active':return None
+            if staff.get('updated_at'):
+                try:
+                    changed=datetime.fromisoformat(str(staff['updated_at']).replace('Z','+00:00')).timestamp()
+                    if int(token.get('issued_at') or 0)<=int(changed):return None
+                except (ValueError,TypeError):return None
         g.np_staff_access=staff;return staff
     def require():
         try:staff=current()

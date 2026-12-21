@@ -87,6 +87,7 @@ SUPABASE_KEY = SUPABASE_SERVICE_ROLE_KEY
 
 if not SUPABASE_URL or not SUPABASE_SERVICE_ROLE_KEY:
     raise RuntimeError("Missing server database configuration")
+from staff_credentials import password_matches as _np_staff_password_matches
 from database_transport import create_database_client as _np_bounded_database_client
 supabase = _np_bounded_database_client(SUPABASE_URL, SUPABASE_KEY)
 
@@ -6129,21 +6130,7 @@ def _admin_view_request_ok(data):
         if _admin_view_secret_ok(secret):
             return True
 
-        username = str(data.get("admin_username") or data.get("username") or request.headers.get("X-Admin-Username") or "").strip()
-        password = str(data.get("admin_password") or data.get("password") or request.headers.get("X-Admin-Password") or "")
-
-        if not username or not password:
-            return False
-
-        rows = _staff_db().table("admin_staff_members").select("id,username,password,status,role").eq("username", username).eq("password", password).limit(1).execute().data or []
-        if not rows:
-            return False
-
-        staff = rows[0]
-        if str(staff.get("status") or "active").strip().lower() != "active":
-            return False
-
-        return True
+        return False
     except Exception as e:
         print("ADMIN VIEW AUTH ERROR:", e)
         return False
@@ -7246,7 +7233,7 @@ def _admin_auth_from_token(token):
             return None
         if (time.time() - int(ts)) > ADMIN_AUTH_TOKEN_TTL_SECONDS:
             return None
-        return {"id": staff_id, "role": role}
+        return {"id": staff_id, "role": role, "issued_at": int(ts)}
     except Exception:
         return None
 
@@ -16769,8 +16756,8 @@ def staff_login():
             # connection pool. Password comparison stays on the server; never
             # put the submitted password into a URL/database filter.
             rows = _np_staff_login_rows_v207(login)
-            matches = [row for row in rows if hmac.compare_digest(
-                str(row.get("password") or "").encode("utf-8"), password.encode("utf-8"))]
+            matches = [row for row in rows if _np_staff_password_matches(
+                password, row.get("password"))]
             staff = matches[0] if len(matches) == 1 else None
 
         if not staff:

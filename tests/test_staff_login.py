@@ -5,6 +5,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock
 from flask import Flask,request,jsonify
+from staff_credentials import password_matches
 TREE=ast.parse((Path(__file__).resolve().parents[1]/'app.py').read_text())
 class LoginTests(unittest.TestCase):
     def setUp(self):
@@ -12,7 +13,7 @@ class LoginTests(unittest.TestCase):
         self.rows=[dict(id='staff',username='member',password='correct',role='admin',status='active')]
         self.response.json.side_effect=lambda:self.rows
         self.http.get.return_value=self.response
-        self.env=dict(request=request,jsonify=jsonify,hmac=hmac,requests=self.http,
+        self.env=dict(request=request,jsonify=jsonify,hmac=hmac,requests=self.http,_np_staff_password_matches=password_matches,
             os=SimpleNamespace(getenv=lambda key,default=None:{'NAIRAPIPS_BOOTSTRAP_ADMIN_USERNAME':'root','NAIRAPIPS_BOOTSTRAP_ADMIN_PASSWORD':'root-secret'}.get(key,default)),
             SUPABASE_URL='https://database.example',SUPABASE_SERVICE_ROLE_KEY='server-key',SUPABASE_KEY='',
             _make_admin_auth_token=lambda staff:'signed-test-token',
