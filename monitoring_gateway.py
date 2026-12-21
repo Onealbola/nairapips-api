@@ -32,8 +32,7 @@ def private_key_allowed(key):
 def register_monitoring_gateway(app, runtime):
     # Two concurrent upstream calls at most, retaining capacity for business UI.
     slots = threading.BoundedSemaphore(2)
-    from trader_access_security import client_ip, TRUSTED_DEFAULT
-    networks = tuple(ipaddress.ip_network(n) for n in TRUSTED_DEFAULT.split(','))
+    from fleet_proxy import verified_peer
     fleet = {str(ipaddress.ip_address(n.strip())) for n in
              os.getenv('NP_LEGACY_FLEET_IPS', '163.5.178.142').split(',') if n.strip()}
     protected_legacy = frozenset({'/traders_raw', '/monitorable_accounts',
@@ -54,7 +53,7 @@ def register_monitoring_gateway(app, runtime):
         supplied = request.headers.get('X-NP-Trailing-Key') or request.headers.get('X-NP-Live-Key') or ''
         if expected and supplied and hmac.compare_digest(expected.encode(), supplied.encode()):
             return None
-        peer, _ = client_ip(request.remote_addr, request.headers.get('X-Forwarded-For'), networks)
+        peer = verified_peer(request.remote_addr, request.headers.get('X-Forwarded-For'))
         if peer in fleet:
             return None
         if request.headers.get('Authorization', '').lower().startswith('bearer '):

@@ -32,6 +32,8 @@ class GatewayTests(unittest.TestCase):
             self.assertEqual(self.client.get(path,headers={'X-Forwarded-For':'163.5.178.142, 8.8.8.8'}).status_code,401)
             self.assertEqual(self.client.get(path,headers={'X-NP-Trailing-Key':'collector-fixture'}).status_code,200)
             self.assertEqual(self.client.get(path,headers={'X-Forwarded-For':'163.5.178.142'}).status_code,200)
+            self.assertEqual(self.client.get(path,headers={'X-Forwarded-For':'163.5.178.142,172.71.150.145'}).status_code,200)
+            self.assertEqual(self.client.get(path,headers={'X-Forwarded-For':'163.5.178.142,172.70.10.2,172.71.150.145'}).status_code,401)
 
     def test_no_public_database_proxy_or_commercial_mutations(self):
         for method, resource in [('GET', 'trader_accounts'), ('POST', 'rpc/np_monitoring_registry_read')]:
