@@ -26,7 +26,7 @@ class AccessTests(unittest.TestCase):
   self.app=Flask(__name__);self.store=MemoryStore()
   self.ns={'_require_admin':lambda:None,'_request_admin_auth':lambda:({'id':'bootstrap-super-admin','role':'super_admin'} if request.headers.get('Authorization')=='owner' else {'id':'1','role':'admin'} if request.headers.get('Authorization')=='staff' else None),'_audit_safe':Mock()}
   for path,endpoint,methods in [('/staff_members','staff_members',['GET']),('/staff_members','create_staff_member',['POST']),('/staff_members/update','update_staff_member',['POST']),('/staff_members/status','staff_member_status',['POST']),('/staff_members/password','staff_member_password',['POST']),('/staff_members/delete','staff_member_delete',['POST'])]:self.app.add_url_rule(path,endpoint,lambda:jsonify(old=True),methods=methods)
-  for path in ['/admin/funded_cycle_progress','/support_tickets','/reply_support_ticket','/delete_trader','/traders','/admin/account_state','/admin/unknown','/admin_bootstrap','/challenge_plans','/announcements','/trader_accounts','/engine_ingest']:
+  for path in ['/save_payment_accounts','/update_trader_mt5','/referral_settings/reset','/lifecycle/assign_phase2_mt5','/admin/funded_cycle_progress','/support_tickets','/reply_support_ticket','/delete_trader','/traders','/admin/account_state','/admin/unknown','/admin_bootstrap','/challenge_plans','/announcements','/trader_accounts','/engine_ingest']:
    self.app.add_url_rule(path,path,lambda:jsonify(success=True,traders=[{'id':'customer'}],users=[1],data=[1],accounts=[1],trader_accounts=[1],staff_members=[1],challenge_purchases=[1],counts={'traders':1,'purchases':1}),methods=['GET','POST'])
   install(self.app,self.ns,self.store);self.client=self.app.test_client()
  def call(self,path,method='GET',who='staff',**kwargs):return self.client.open(path,method=method,headers={'Authorization':who} if who else {},**kwargs)
@@ -59,7 +59,11 @@ class AccessTests(unittest.TestCase):
  def test_shared_read_grants_never_authorize_writes(self):
   self.store.rows[1]['permissions']={'funded':'view'};self.assertEqual(self.call('/admin/account_state').status_code,200);self.assertEqual(self.call('/admin/account_state','POST').status_code,403)
  def test_no_token_cannot_bypass_admin_collections_or_mutations(self):
-  for path in ['/staff_members','/admin/unknown','/traders','/reply_support_ticket','/admin_bootstrap']:self.assertEqual(self.call(path,who='').status_code,401,path)
+  for path in ['/save_payment_accounts','/update_trader_mt5','/referral_settings/reset','/lifecycle/assign_phase2_mt5','/staff_members','/admin/unknown','/traders','/reply_support_ticket','/admin_bootstrap']:self.assertEqual(self.call(path,who='').status_code,401,path)
+ def test_receiving_account_changes_require_settings_permission(self):
+  self.assertEqual(self.call('/save_payment_accounts','POST').status_code,403)
+  self.store.rows[1]['permissions']={'settings':'edit'}
+  self.assertEqual(self.call('/save_payment_accounts','POST').status_code,200)
  def test_public_and_trader_scoped_paths_keep_existing_auth(self):
   for path in ['/challenge_plans','/announcements','/trader_accounts?trader_id=fixture','/engine_ingest']:self.assertEqual(self.call(path,who='').status_code,200,path)
   self.assertEqual(self.call('/trader_accounts',who='').status_code,401)

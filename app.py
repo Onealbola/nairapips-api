@@ -79,14 +79,18 @@ REGISTER_RATE_MAX = 5
 REGISTER_RATE_BUCKET = {}
 
 SUPABASE_URL = os.getenv("SUPABASE_URL")
-SUPABASE_KEY = os.getenv("SUPABASE_KEY")
+# Server database operations must never rely on public/anonymous table grants.
+# Keep the public credential separate for the notification-only browser client.
+SUPABASE_PUBLIC_KEY = os.getenv("SUPABASE_KEY")
+SUPABASE_SERVICE_ROLE_KEY = os.getenv("SUPABASE_SERVICE_ROLE_KEY")
+SUPABASE_KEY = SUPABASE_SERVICE_ROLE_KEY
 
-if not SUPABASE_URL or not SUPABASE_KEY:
-    raise RuntimeError("Missing SUPABASE_URL or SUPABASE_KEY")
+if not SUPABASE_URL or not SUPABASE_SERVICE_ROLE_KEY:
+    raise RuntimeError("Missing server database configuration")
 from database_transport import create_database_client as _np_bounded_database_client
 supabase = _np_bounded_database_client(SUPABASE_URL, SUPABASE_KEY)
 
-# Service-role client is used only for protected server-side staff operations.
+# Both database clients are server-only; route authentication remains required.
 SUPABASE_SERVICE_ROLE_KEY = os.getenv("SUPABASE_SERVICE_ROLE_KEY")
 supabase_admin = (
     _np_bounded_database_client(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY)
@@ -6111,7 +6115,7 @@ def _admin_view_request_ok(data):
 
     Production-safe behavior:
     - Existing ADMIN_VIEW_SECRET still works if configured.
-    - Normal master admin login works: admin / nairapips123.
+    - Current staff credentials are checked against the staff database.
     - Staff accounts work through the existing admin_staff_members table.
     - No trader password is revealed, reset, or required.
     """
@@ -6127,10 +6131,6 @@ def _admin_view_request_ok(data):
 
         username = str(data.get("admin_username") or data.get("username") or request.headers.get("X-Admin-Username") or "").strip()
         password = str(data.get("admin_password") or data.get("password") or request.headers.get("X-Admin-Password") or "")
-
-        # Existing source-of-truth master admin fallback used by admin.html login.
-        if username == "admin" and password == "nairapips123":
-            return True
 
         if not username or not password:
             return False
@@ -7173,7 +7173,7 @@ def _check_trader_password(trader, password):
 TRADER_AUTH_TOKEN_TTL_SECONDS = 7 * 24 * 60 * 60
 
 def _trader_auth_secret():
-    return str(os.getenv("TRADER_AUTH_SECRET") or SUPABASE_KEY or "nairapips-trader-auth").encode()
+    return str(os.getenv("TRADER_AUTH_SECRET") or SUPABASE_SERVICE_ROLE_KEY).encode()
 
 def _make_trader_auth_token(trader_id):
     trader_id = str(trader_id or "").strip()
@@ -16751,11 +16751,11 @@ def staff_login():
         # ADMIN LOGIN DIRECT FAST PATH:
         # The built-in NairaPips super-admin is verified locally FIRST. It must never
         # wait for Supabase just to prove credentials already held by the server.
-        bootstrap_username = os.getenv('NAIRAPIPS_BOOTSTRAP_ADMIN_USERNAME', 'admin')
-        bootstrap_password = os.getenv('NAIRAPIPS_BOOTSTRAP_ADMIN_PASSWORD', 'nairapips123')
+        bootstrap_username = os.getenv('NAIRAPIPS_BOOTSTRAP_ADMIN_USERNAME', '')
+        bootstrap_password = os.getenv('NAIRAPIPS_BOOTSTRAP_ADMIN_PASSWORD', '')
         staff = None
 
-        if hmac.compare_digest(login, bootstrap_username) and hmac.compare_digest(password, bootstrap_password):
+        if bootstrap_username and bootstrap_password and hmac.compare_digest(login, bootstrap_username) and hmac.compare_digest(password, bootstrap_password):
             staff = {
                 'id': 'bootstrap-super-admin',
                 'username': bootstrap_username,
@@ -17405,6 +17405,9 @@ def payment_accounts():
 
 @app.post('/save_payment_accounts')
 def save_payment_accounts():
+    _, auth_response = _require_admin()
+    if auth_response is not None:
+        return auth_response
     try:
         body = request.get_json(silent=True) or {}
         accounts = body.get('accounts', []) or []

@@ -117,7 +117,7 @@ def install(app,ns,store=None):
  @app.get('/community/bootstrap')
  @endpoint
  def bootstrap(who):
-  d=store.command(who,'bootstrap');d['realtime']={'url':ns['SUPABASE_URL'],'key':public_key(ns.get('SUPABASE_KEY') or ns.get('SUPABASE_ANON_KEY') or ''), 'table':'np_chat_signals'};return d
+  d=store.command(who,'bootstrap');d['realtime']={'url':ns['SUPABASE_URL'],'key':public_key(ns.get('SUPABASE_PUBLIC_KEY') or ns.get('SUPABASE_ANON_KEY') or ns.get('SUPABASE_KEY') or ''), 'table':'np_chat_signals'};return d
  @app.get('/community/history')
  @endpoint
  def history(who):
