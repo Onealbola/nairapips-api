@@ -10,7 +10,8 @@ HELD_IDS = frozenset({'96bb2ba6-1011-4f12-b5ce-ec864be436ae',
                       '5f390c47-055e-49ba-87ce-0da3686384d9'})
 HELD_EMAILS = frozenset({'plainpaul109@gmail.com', '8t7cv5lvki@euploading.com'})
 CUSTOMER_TRANSACTIONS = frozenset({'/create_challenge_purchase', '/create_payout',
-                                  '/trader/package_checkout', '/np2_referral/payout_request'})
+                                  '/trader/package_checkout', '/np2_referral/payout_request',
+                                  '/request_affiliate_payout'})
 
 
 def held_email(value):
@@ -73,6 +74,22 @@ def install(app, runtime):
             # Downstream legacy handlers resolve the same verified owner. Client
             # email/phone fields never substitute for authentication.
             body['trader_id'] = authenticated
+            if path == '/request_affiliate_payout':
+                try:
+                    code = runtime['_aff_code'](body.get('partner_code') or body.get('code') or body.get('affiliate_code'))
+                    partner = runtime['_aff_get_partner_by_code'](code) or runtime['_aff_get_code'](code)
+                    owner = runtime['_aff_owner_identity'](partner or {})
+                    trader = runtime['get_trader_by_id'](authenticated) or {}
+                    email = runtime['_aff_norm_email'](trader.get('canonical_email') or trader.get('email'))
+                    phone = runtime['_aff_norm_phone'](trader.get('canonical_phone') or trader.get('phone'))
+                    matches = ((owner.get('email') and email == owner['email']) or
+                               (owner.get('phone') and phone == owner['phone']))
+                except Exception:
+                    return deny('Affiliate ownership could not be verified. Please try again.',
+                                503, 'AFFILIATE_OWNERSHIP_UNAVAILABLE')
+                if not matches:
+                    return deny('This affiliate account does not belong to your signed-in profile.',
+                                403, 'AFFILIATE_OWNER_MISMATCH')
         return None
 
     # Run before catalogue/database work; do not change staff or fleet auth.

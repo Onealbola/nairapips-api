@@ -22,7 +22,9 @@ applied. Account monitoring settings and broker credentials were not changed.
 The application denies the two linked profiles' existing sessions and normal
 login/registration attempts, including the held Gmail identity's aliases.
 Legacy purchase and payout submission now require a valid session matching the
-trader ID. Custom checkout and referral requests retain their existing auth and
+trader ID. Legacy affiliate requests also verify the affiliate owner's email or
+phone against the authenticated profile, never the submitted identity fields.
+Custom checkout and referral requests retain their existing auth and
 commercial checks. The same authenticated owner is passed to legacy handlers.
 No financial thresholds, schedules, reset rules or assignment logic are changed.
 
