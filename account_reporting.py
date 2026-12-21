@@ -98,6 +98,26 @@ def refresh_lifecycle(accounts, transport, url, key, *, fresh_rows=None):
     try:
         from plan_risk_controls import frozen_terms
         from withdrawal_controls import read as withdrawal_terms
+        # Preserve exact per-account validation, but do not perform one network
+        # round trip per contract when displaying a fleet. Missing evidence is
+        # cached as missing for this response, never replaced by current plans.
+        cids=sorted({str(r.get('package_contract_id')) for r in candidates.values()
+                     if r.get('package_contract_id')})
+        if len(cids)>1:
+            loaded={cid:[] for cid in cids}
+            for offset in range(0,len(cids),100):
+                batch=cids[offset:offset+100]
+                reply=transport.get(url.rstrip('/')+'/rest/v1/np_package_contracts',
+                    headers={'apikey':key,'Authorization':'Bearer '+key},
+                    params={'select':'id,trader_id,purchase_id,rules_hash,rules_version,document',
+                            'id':'in.('+','.join(batch)+')','limit':str(len(batch))},timeout=(2,4))
+                reply.raise_for_status();records=reply.json()
+                if not isinstance(records,list):raise ValueError('Invalid package contract batch')
+                for record in records:
+                    cid=str(record.get('id') or '')
+                    if cid not in batch:raise ValueError('Unexpected package contract identity')
+                    loaded[cid].append(record)
+            contracts={cid:rows[0] if len(rows)==1 else None for cid,rows in loaded.items()}
         for offset in range(0,len(pids),100):
             batch=pids[offset:offset+100]
             response=transport.get(url.rstrip('/')+'/rest/v1/challenge_purchases',
