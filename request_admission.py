@@ -63,7 +63,7 @@ class RequestAdmissionMiddleware:
                 continue
             frame = frames.get(thread)
             stack = []
-            while frame is not None and len(stack) < 12:
+            while frame is not None and len(stack) < 28:
                 stack.append(frame.f_code.co_name)
                 frame = frame.f_back
             stuck.append({'route': route, 'seconds': round(now-started, 1), 'waiting_stack': stack})
