@@ -60408,3 +60408,7 @@ def first_purchase_promo_version():
 # Trusted monitoring transport; no public database grants or credential export.
 from monitoring_gateway import register_monitoring_gateway as _np_register_monitoring_gateway
 _np_register_monitoring_gateway(app, globals())
+
+# Exact incident holds and verified ownership before customer transactions.
+from incident_transaction_security import install as _np_install_incident_transaction_security
+_np_install_incident_transaction_security(app, globals())

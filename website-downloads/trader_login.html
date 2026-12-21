@@ -3444,7 +3444,7 @@ async function submitChallengePurchase(id){
     buyBtn.innerText="Submitting...";
     const payload={trader_id:trader.id,trader_name:trader.name,email:trader.email,phone:trader.phone,plan_id:p.id,plan_name:p.name,account_size:p.account_size,fee:p.fee,payment_proof_url};
     if(code){payload.promo_code=code;payload.affiliate_code=code;payload.referral_code=code;payload.partner_code=code;}
-    const r=await fetch(`${API_URL}/create_challenge_purchase`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(payload)});
+    const r=await fetch(`${API_URL}/create_challenge_purchase`,{method:"POST",headers:{...traderAuthHeaders(),"Content-Type":"application/json"},body:JSON.stringify(payload)});
     const d=await r.json();
     if(d.success){alert("Purchase submitted with final price saved.");closeModal();await loadAll();plansPage()}else alert(d.error||"Failed")
   }catch(e){alert("Purchase failed: "+e.message)}
