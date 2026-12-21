@@ -60414,3 +60414,7 @@ def first_purchase_promo_version():
     response = jsonify(success=True, guard_ready=guard_ready, code="WELCOME20", discount_percent=20, scope="first_account_purchase_only", resets=False, renewals=False, stacking=False, existing_purchase_history_excluded=True)
     response.headers["Cache-Control"] = "no-store"
     return response
+
+# Trusted monitoring transport; no public database grants or credential export.
+from monitoring_gateway import register_monitoring_gateway as _np_register_monitoring_gateway
+_np_register_monitoring_gateway(app, globals())
