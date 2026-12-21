@@ -91,6 +91,10 @@ from staff_credentials import password_matches as _np_staff_password_matches
 from database_transport import create_database_client as _np_bounded_database_client
 supabase = _np_bounded_database_client(SUPABASE_URL, SUPABASE_KEY)
 
+# Preserve incident rows privately and exclude their marked operating copies from normal reads.
+from business_visibility import BusinessHttp as _NPBusinessHttp
+requests = _NPBusinessHttp(requests, SUPABASE_URL)
+
 # Both database clients are server-only; route authentication remains required.
 SUPABASE_SERVICE_ROLE_KEY = os.getenv("SUPABASE_SERVICE_ROLE_KEY")
 supabase_admin = (
@@ -21030,7 +21034,7 @@ import os
 import re
 import json
 import time
-import requests as _req
+_req = requests
 from datetime import datetime, timezone
 
 
