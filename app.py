@@ -1151,10 +1151,11 @@ def _account_display_assigned_at(account):
     return started or created or updated
 
 
-def _decorate_account_for_api(account):
+def _decorate_account_for_api(account, purchase=None, plan=None):
     if not account:
         return account
-    row = _decorate_lifecycle_authority(account)
+    row = (_decorate_lifecycle_authority(account) if purchase is None and plan is None
+           else _decorate_lifecycle_authority(account, purchase, plan, None))
     row["display_assigned_at"] = _account_display_assigned_at(row)
     row["assignment_date"] = row.get("display_assigned_at")
     absolute_dd = _num(row.get("absolute_drawdown_percent"), _num(row.get("drawdown_percent"), 0))
@@ -19678,9 +19679,7 @@ def admin_trader_accounts_feed():
                     str((purchase or {}).get("plan_id") or (purchase or {}).get("challenge_plan_id") or "").strip()
                 )
                 decorated_rows.append(
-                    _decorate_account_for_api(
-                        _decorate_lifecycle_authority(r, purchase, plan, None)
-                    )
+                    _decorate_account_for_api(r, purchase, plan)
                 )
             except Exception:
                 decorated_rows.append(_decorate_account_for_api(r))

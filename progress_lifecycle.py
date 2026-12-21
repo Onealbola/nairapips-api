@@ -1,5 +1,6 @@
 """Exact Progress purchase routing; legacy one-phase journeys stay untouched."""
 from progress_plan_bridge import is_managed, PREFIX, managed_id
+from copy import deepcopy
 
 ROUTE=('phase1','phase2','funded')
 ROUTES=(ROUTE,('phase1','funded'),('funded',))
@@ -26,15 +27,40 @@ def install(g):
     old_assign=g['_assign_mt5_to_trader']
 
     def exact_purchase(account, purchase, force=False):
-        if purchase:return purchase
         a=account or {}
+        cache=None
+        if not force:
+            try:
+                from flask import g as context,has_request_context,request
+                if has_request_context() and request.method in {'GET','HEAD'}:
+                    if not hasattr(context,'np_progress_purchase_reads'):
+                        context.np_progress_purchase_reads={}
+                    cache=context.np_progress_purchase_reads
+            except RuntimeError:pass
+        identity=(str(a.get('trader_id') or ''),str(a.get('purchase_id') or ''))
+        if purchase:
+            # Only complete, owner-matched server purchase records may seed the
+            # response-local cache. Never reuse it across requests or mutations.
+            if (cache is not None and all(identity)
+                    and str(purchase.get('id'))==identity[1]
+                    and str(purchase.get('trader_id'))==identity[0]
+                    and {'journey_source','plan_id','challenge_journey'}<=set(purchase)):
+                cache[identity]=deepcopy(purchase)
+            return purchase
         if not a.get('purchase_id') or not a.get('trader_id'):return {}
         route=a.get('challenge_journey') or a.get('journey_stages') or []
         # Legacy one-phase routes already resolve correctly without another DB read.
         if not force and 'phase2' not in route and route!=['funded'] and not str(a.get('journey_source') or '').startswith(PREFIX):return {}
+        if cache is not None and identity in cache:return deepcopy(cache[identity])
         rows=g['_np_v214_rows']('challenge_purchases',{'id':'eq.'+str(a['purchase_id']),
             'trader_id':'eq.'+str(a['trader_id']),'limit':'1'})
-        return rows[0] if rows else {}
+        result=rows[0] if rows else {}
+        if cache is not None:
+            if not result:cache[identity]={}
+            elif (str(result.get('id'))==identity[1] and str(result.get('trader_id'))==identity[0]
+                    and {'journey_source','plan_id','challenge_journey'}<=set(result)):
+                cache[identity]=deepcopy(result)
+        return result
 
     def recorded_pass(account,purchase,stage):
         if (account.get('stage')!=stage or account.get('account_status')!='archived_'+stage
