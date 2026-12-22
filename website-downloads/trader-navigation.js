@@ -3,6 +3,18 @@
 'use strict';
 if(window.NP_TRADER_NAVIGATION_RELEASE||typeof loadTraderModuleData!=='function')return;
 window.NP_TRADER_NAVIGATION_RELEASE='mobile-navigation-20261222';
+// Carry the live session via HTTPS POST; separate origins cannot share storage.
+const navigate=setTab;
+window.setTab=function(name,...args){
+ if(name!=='referrals')return navigate.call(this,name,...args);
+ const tid=String(SESSION.data?.trader?.id||SESSION.trader?.id||''),token=String(SESSION.auth_token||'');
+ if(!tid||!token){toast('Please sign in again to open Referrals.','err');return;}
+ const form=document.createElement('form');form.method='POST';form.action=API+'/dashboard/referral.html';form.hidden=true;
+ for(const [name,value] of Object.entries({trader_id:tid,auth_token:token})){
+  const field=document.createElement('input');field.type='hidden';field.name=name;field.value=value;form.append(field);
+ }
+ document.body.append(form);form.submit();
+};
 const reads=new Map(),fetchCore=safeFetchJson;
 const readPaths=new Set(['/trader_accounts','/private_offers_for_trader','/trader_reset_opportunities','/trader_previous_reset_actions','/trader_announcements','/trader_commerce_bootstrap_v144']);
 window.safeFetchJson=function(url,options={},...args){

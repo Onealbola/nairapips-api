@@ -123,6 +123,24 @@ class PanelDeliveryTests(unittest.TestCase):
         self.assertIn(b"Authorization:'Bearer '+token",r.data)
         self.assertNotIn('Set-Cookie',r.headers)
         r.close()
+    def test_referral_handoff_requires_valid_token_and_trusted_origin(self):
+        app=Flask('referral-handoff')
+        register_panel_delivery(app, verify_trader=lambda token,tid: token=='fixture-session' and tid=='owner')
+        client=app.test_client()
+        form={'trader_id':'owner','auth_token':'fixture-session'}
+        for body,origin in [(form,'https://evil.invalid'),({'trader_id':'other','auth_token':'fixture-session'},'https://nairapips.com'),({'trader_id':'owner','auth_token':'expired'},'https://nairapips.com')]:
+            r=client.post('/dashboard/referral.html',data=body,headers={'Origin':origin})
+            self.assertEqual(r.status_code,401)
+            self.assertNotIn(b'NP_REFERRAL_HANDOFF',r.data)
+        r=client.post('/dashboard/referral.html',data=form,headers={'Origin':'https://nairapips.com'})
+        self.assertEqual(r.status_code,200)
+        self.assertIn(b'window.NP_REFERRAL_HANDOFF=',r.data)
+        self.assertIn(b'"token":"fixture-session"',r.data)
+        self.assertIn('no-store',r.headers['Cache-Control'])
+        self.assertEqual(r.headers['Referrer-Policy'],'no-referrer')
+        self.assertNotIn('Location',r.headers)
+        self.assertNotIn('Set-Cookie',r.headers)
+
     def test_restore_archive_has_exact_filename_content_and_no_other_paths(self):
         with zipfile.ZipFile('website-downloads/admin-restore.zip') as z:
             self.assertEqual(z.namelist(),['admin/admin_clean.html'])

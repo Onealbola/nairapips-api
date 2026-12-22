@@ -1,13 +1,14 @@
 """Deliver the existing public login UIs when cPanel assets are unavailable.
 
-Financial APIs retain their authentication and authorization; no session is embedded.
+Financial APIs retain authentication; referral POST handoff accepts only a verified session.
 """
 from pathlib import Path
-from flask import send_file, make_response
+from flask import send_file, make_response, request
+import json
 
 RELEASE='organised-mobile-panels-2026-11-17'
 
-def register_panel_delivery(app, root=None):
+def register_panel_delivery(app, root=None, verify_trader=None):
     from admin_transfer import install as install_admin_transfer
     install_admin_transfer(app)
     assets=Path(root) if root else Path(__file__).resolve().parent/'website-downloads'
@@ -277,6 +278,27 @@ def register_panel_delivery(app, root=None):
     def hosted_trader_login():
         return deliver('trader_clean.html')
 
-    @app.get('/dashboard/referral.html')
+    @app.route('/dashboard/referral.html', methods=['GET', 'POST'])
     def hosted_referral_portal():
-        return deliver('referral.html')
+        if request.method == 'GET':
+            return deliver('referral.html')
+        tid = str(request.form.get('trader_id') or '').strip()
+        token = str(request.form.get('auth_token') or '').strip()
+        try:
+            valid = bool(request.headers.get('Origin') in {'https://nairapips.com', 'https://www.nairapips.com', 'https://nairapips-api.onrender.com'} and tid and token and verify_trader and verify_trader(token, tid))
+        except Exception:
+            valid = False
+        if not valid:
+            response = make_response('<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><title>Sign in required</title><p>Your session has expired. Please sign in again to open Referrals.</p><a href="https://nairapips.com/dashboard/trader_clean.html?mode=login">Return to trader login</a>', 401)
+        else:
+            # Token stays in the HTTPS POST body and this private response,
+            # never in a URL, redirect, cookie or shared cache.
+            session = json.dumps({'trader': {'id': tid}, 'token': token, 'url': '/trader_bootstrap?trader_id=' + tid}, separators=(',', ':')).replace('<', chr(92) + 'u003c')
+            boot = '<script>window.NP_REFERRAL_HANDOFF=' + session + ';try{sessionStorage.setItem("np_trader",JSON.stringify(window.NP_REFERRAL_HANDOFF))}catch(_error){}</script>'
+            html = (assets/'referral.html').read_text().replace('<head>', '<head>' + boot, 1)
+            response = make_response(html)
+            response.mimetype = 'text/html'
+        response.headers['Cache-Control'] = 'no-store, max-age=0'
+        response.headers['Referrer-Policy'] = 'no-referrer'
+        response.headers['X-Content-Type-Options'] = 'nosniff'
+        return response

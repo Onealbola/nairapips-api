@@ -3,7 +3,7 @@ const flush=()=>new Promise(r=>setImmediate(r));
 (async()=>{
  const calls=[],wait=[],paint=[];let originalCalls=0;
  const c={window:null,document:{hidden:false,querySelector:()=>null,activeElement:null,createElement:()=>({}),head:{append:()=>{}}},Date,Promise,console,encodeURIComponent,URL,location:{href:"https://site.invalid"},
- SESSION:{auth_token:'first-token',currentTab:'accounts',data:{trader:{id:'one'},current_account:{id:'a',trader_id:'one'}},allAccounts:[],moduleLoaded:{},moduleLoading:{}},API:'https://api.invalid',loadTraderModuleData:async()=>{originalCalls++},
+ SESSION:{auth_token:'first-token',currentTab:'accounts',data:{trader:{id:'one'},current_account:{id:'a',trader_id:'one'}},allAccounts:[],moduleLoaded:{},moduleLoading:{}},API:'https://api.invalid',setTab:()=>{},loadTraderModuleData:async()=>{originalCalls++},
  renderApp:()=>paint.push(c.SESSION.currentTab),npMergeResetOpportunities:r=>r,npMergeAccountRows:(...groups)=>Object.values(groups.flat().reduce((m,a)=>{m[a.id]={...m[a.id],...a};return m},{})),npApplyAccountDisplaySafety:()=>{},npEnforceFundedAuthorityLockV142:()=>{},npFinalFundedWaitingCleanupV141:()=>{},
  safeFetchJson:(url)=>{calls.push(url);return new Promise((resolve,reject)=>wait.push({url,resolve,reject}))}};c.window=c;vm.createContext(c);vm.runInContext(fs.readFileSync('website-downloads/trader-navigation.js','utf8'),c);
  const a=c.loadTraderModuleData('accounts'),b=c.loadTraderModuleData('mt5vault'),d=c.loadTraderModuleData('dashboard');

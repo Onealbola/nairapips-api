@@ -200,7 +200,7 @@ async function submitWithdrawal(){
   finally{btn.disabled=false;btn.textContent='Request Withdrawal'}
 }
 
-(function boot(){const s=session();trader=s?.trader||null;token=s?.token||localStorage.getItem('nairapips_trader_auth_token')||'';if(!trader?.id||!token){location.replace('/dashboard/trader_clean.html');return}loadProfile()})();
+(function boot(){const s=window.NP_REFERRAL_HANDOFF||session();trader=s?.trader||null;token=s?.token||localStorage.getItem('nairapips_trader_auth_token')||'';if(!trader?.id||!token){location.replace('/dashboard/trader_clean.html');return}loadProfile()})();
 </script>
 </body>
 </html>
