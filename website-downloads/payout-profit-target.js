@@ -18,4 +18,21 @@
  npEffectivePayoutEligibility=function(){const result=eligibility(),reason=blocked();return reason?Object.assign({},result,{eligible:false,reason}):result;};
  const validate=validatePayoutForm;
  validatePayoutForm=function(){const reason=blocked();if(reason){const button=document.getElementById('po-submit'),warning=document.getElementById('po-warning');if(button)button.disabled=true;if(warning)warning.textContent=reason;return false;}return validate();};
+ if(typeof renderPayouts==='function'){
+ const render=renderPayouts;
+ renderPayouts=function(){
+  const html=render.apply(this,arguments),a=npResolvePayoutAccount()||{};
+  const q=SESSION.data?.payout_quotes?.[String(a.id||'')]||a.payout_quote;
+  const exact=q&&String(q.trader_account_id||'')===String(a.id||'');
+  const terms=exact?q.withdrawal_rules:null;
+  let text='Your payout limit is being verified against your purchased plan.';
+  if(exact&&q.verified){
+   const cap=terms?(terms.profit_cap_enabled?Number(terms.profit_cap):null):15;
+   text=cap===null?'Your purchased plan has no gross profit cap.':'Profit counted for payout is capped at '+cap+'% of starting capital per cycle.';
+   text+=' Your trader share is '+Number(q.payout_split)+'% of that profit.';
+   if(terms?.minimum_profit_enabled)text+=' Minimum profit required: '+Number(terms.minimum_profit_percent)+'%.';
+  }
+  return html.replace('Funded profit is capped at 15% of starting capital per cycle. Your plan’s profit split applies to that capped profit.',()=>text);
+ };
+ }
 })();

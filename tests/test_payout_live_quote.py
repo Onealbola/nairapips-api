@@ -61,7 +61,7 @@ class PayoutTests(unittest.TestCase):
         def read_rows(table, select="*", filters=None, limit=1):
             q = self.db.table(table).select(select)
             for kind, col, value in filters or []:
-                q = q.eq(col, value)
+                q = q.in_(col, value) if kind == "in" else q.eq(col, value)
             return q.limit(limit).execute().data
         self.env['_np_query_rows_v173'] = read_rows
         funcs=[copy.deepcopy(n) for n in TREE.body if isinstance(n,ast.FunctionDef) and n.name in {'send_transaction_email_with_owner_copy','_np_verified_payout_quote','create_payout','_np_v201_bootstrap','approve_payout','cancel_payout','_np_payout_awaiting_verification','_np_v122_mark_paid_route'}]
@@ -197,6 +197,7 @@ class PayoutTests(unittest.TestCase):
             response,status=self.env['create_payout']()
         self.assertEqual(seen,[True]);self.assertEqual(status,503)
     def test_dashboard_quote_matches_request_and_caches_repeated_account(self):
+        self.db.tables['trader_accounts']=[dict(self.a)]
         self.env['_np_v198_is_live_row']=lambda a:a['account_status']=='assigned_active'
         payload={'data':{'trader':{'id':'owner'},'current_account':dict(self.a,latest_monitoring_snapshot=self.snap),'accounts':[dict(self.a,latest_monitoring_snapshot=self.snap)]}}
         self.env['_np_v201_bootstrap_base']=lambda:self.app.json.response(payload)
@@ -204,6 +205,37 @@ class PayoutTests(unittest.TestCase):
             root=self.env['_np_v201_bootstrap']().get_json()['data']
         self.assertEqual(root['current_account']['payout_quote']['available_payout'],120)
         self.assertEqual(root['accounts'][0]['payout_quote'],root['current_account']['payout_quote'])
+
+    def test_sanitized_dashboard_uses_same_ten_percent_contract_as_submission(self):
+        import withdrawal_controls as rules
+        self.a.update(start_balance=2500000)
+        self.snap.update(balance=2750014.1,equity=2750014.1)
+        terms=dict(minimum_profit_enabled=True,minimum_profit_percent=10,minimum_withdrawal_enabled=False,minimum_withdrawal=0,profit_cap_enabled=True,profit_cap=10)
+        saved=dict(self.a,journey_source=rules.freeze('purchase',terms))
+        self.db.tables['trader_accounts']=[saved]
+        self.env['_np_plan_payout_split_for_account']=lambda *args:70
+        self.env['_np_v198_is_live_row']=lambda a:a['account_status']=='assigned_active'
+        payload={'data':{'trader':{'id':'owner'},'current_account':dict(self.a,latest_monitoring_snapshot=self.snap)}}
+        self.env['_np_v201_bootstrap_base']=lambda:self.app.json.response(payload)
+        with self.app.test_request_context('/trader_bootstrap'):
+            root=self.env['_np_v201_bootstrap']().get_json()['data']
+        q=root['payout_quotes']['exact']
+        self.assertTrue(q['verified'])
+        self.assertEqual(q['available_payout'],175000)
+        self.assertEqual(float(q['withdrawal_rules']['profit_cap']),10)
+        self.assertEqual(q,self.env['_np_verified_payout_quote'](saved,{'id':'owner'},self.snap))
+        rules.validate_request(saved,175000,q)
+        with self.assertRaisesRegex(ValueError,'exceeds'):
+            rules.validate_request(saved,175000.01,q)
+        self.assertNotIn('journey_source',root['current_account'])
+
+    def test_missing_canonical_contract_does_not_become_legacy_quote(self):
+        self.env['_np_v198_is_live_row']=lambda a:True
+        self.env['_np_v201_bootstrap_base']=lambda:self.app.json.response({'data':{'trader':{'id':'owner'},'current_account':self.a}})
+        with self.app.test_request_context('/trader_bootstrap'):
+            q=self.env['_np_v201_bootstrap']().get_json()['data']['payout_quotes']['exact']
+        self.assertFalse(q['verified'])
+        self.assertIsNone(q['available_payout'])
 
     def test_nonfinite_request_amount_is_rejected(self):
         for amount in ('NaN', 'Infinity'):

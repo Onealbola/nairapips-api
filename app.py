@@ -59082,6 +59082,24 @@ def _np_v201_bootstrap():
     root = data.get("data") if isinstance(data.get("data"), dict) else data
     trader = root.get("trader") or {}
     quotes = {}
+    # Display rows deliberately omit internal contract fields. Read canonical
+    # accounts once, so the displayed quote uses the same saved rules as submit.
+    funded_ids = set()
+    for field in ("current_account", "active_accounts", "accounts", "all_accounts"):
+        value = root.get(field)
+        for row in (value if isinstance(value, list) else [value]):
+            if isinstance(row, dict) and _np_v198_is_live_row(row) and str(row.get("stage") or row.get("phase") or "").lower() == "funded":
+                if row.get("id"):
+                    funded_ids.add(str(row["id"]))
+    canonical = {}
+    try:
+        ids = sorted(funded_ids)
+        for offset in range(0, len(ids), 100):
+            for row in _np_query_rows_v173("trader_accounts", filters=[("in", "id", ids[offset:offset+100]), ("eq", "trader_id", trader.get("id"))], limit=100):
+                if str(row.get("trader_id")) == str(trader.get("id")):
+                    canonical[str(row.get("id"))] = row
+    except Exception:
+        canonical = {}  # unavailable is never a legacy default contract
     for key in ("current_account", "active_accounts", "accounts", "all_accounts"):
         value = root.get(key)
         rows = value if isinstance(value, list) else [value]
@@ -59093,7 +59111,9 @@ def _np_v201_bootstrap():
             aid = str(a.get("id") or "")
             if aid not in quotes:
                 # Reuse the exact-account observation already read by the dashboard.
-                proof_account = a
+                proof_account = canonical.get(aid) or {"id": aid}
+                if str(proof_account.get("mt5_login") or "") != str(a.get("mt5_login") or ""):
+                    proof_account = {"id": aid}
                 existing = root.get("payout_eligibility") or {}
                 proof = existing.get("account") or {}
                 if (existing.get("authority") == NAIRAPIPS_V195_MT5_477365592_MANAGEMENT_VERIFIED_PAYOUT
