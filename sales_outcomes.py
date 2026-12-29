@@ -212,6 +212,7 @@ def build_report(purchases, accounts, start, end, payouts=None, now=None):
                    if (str(p.get('status') or '').lower()=='paid' or p.get('paid_at'))
                    and not excluded_record(p) and str(p.get('trader_id') or '')==str(by_id.get(str(p.get('trader_account_id') or p.get('account_id')),{}).get('trader_id') or '')}
     rows, seen, undated = [], set(), 0
+    revenue_rows = []
     for p in purchases:
         pid = str(p.get("id") or "")
         if not pid or pid in seen or excluded_record(p):
@@ -224,13 +225,17 @@ def build_report(purchases, accounts, start, end, payouts=None, now=None):
         if payment not in ("approved", "paid") and status not in ("approved", "approved_active", "assigned", "completed", "approved_waiting_mt5"):
             continue
         kind = str(p.get("purchase_type") or p.get("type") or "").lower()
-        if "reset" in kind or "[NP_RESET_REQUEST" in str(p.get("admin_note") or ""):
-            continue
+        is_reset = "reset" in kind or "[NP_RESET_REQUEST" in str(p.get("admin_note") or "")
         day = sale_day(p)
         if not day:
             undated += 1
             continue
         if (start and day < start) or (end and day > end):
+            continue
+        revenue_rows.append(dict(id=pid, trader_id=str(p.get('trader_id') or ''),
+            trader_name=p.get('trader_name') or p.get('name') or '', plan=p.get('plan_name') or '',
+            sale_date=day, kind='reset' if is_reset else 'new_purchase', amount=recorded_sale_amount(p)))
+        if is_reset:
             continue
         journey = [a for a in linked.get(pid, []) if str(a.get("trader_id") or "")==str(p.get("trader_id") or "")]
         mirror = by_id.get(str(p.get("trader_account_id") or ""))
@@ -295,4 +300,9 @@ def build_report(purchases, accounts, start, end, payouts=None, now=None):
     plans = defaultdict(list)
     for row in rows:
         plans[row["plan"]].append(row)
-    return {"success": True, "generated_at": generated.isoformat(), "cash_flow":cash_flow, "from": start, "to": end, "timezone": "Africa/Lagos", "summary": totals(rows), "outcome_labels": OUTCOMES, "plans": [{"plan": name, **totals(group)} for name, group in sorted(plans.items())], "rows": sorted(rows, key=lambda r: (r["sale_date"], r["purchase_id"]), reverse=True), "undated_sales_excluded": undated, "unlinked_paid_records": unlinked_paid, "definition": "Still in Phase 1 / Still Funded count purchases with a recorded open account in that stage now, including payout holds. Archived, closed, breached, passed evaluation and already-paid accounts are excluded; conflicting open stages require review. Approved original purchases by transaction date. Milestones cover their linked account history up to now; passed means at least one evaluation phase passed. Phase 1 and Phase 2 breach counts are distinct purchases with any recorded breach in the named evaluation stage; repeat accounts count once per stage, funded breaches are excluded, and stage totals may overlap. Counts overlap: a funded trader can receive payouts and later breach. Collected payouts are records marked paid, linked by exact account and owner; pending/approved requests are excluded. Amounts cover payments up to now for the selected sales cohort, not payments made only within the sale dates. Resets are excluded as new sales. cash_flow separately reports actual paid records by paid_at in Africa/Lagos, independent of the original purchase date; test/excluded records are omitted."}
+    def revenue_total(items):
+        return dict(count=len(items), amount=None if any(r['amount'] is None for r in items) else
+            float(sum((Decimal(str(r['amount'])) for r in items), Decimal('0'))), records=items)
+    revenue = dict(new_purchases=revenue_total([r for r in revenue_rows if r['kind']=='new_purchase']),
+        resets=revenue_total([r for r in revenue_rows if r['kind']=='reset']), total=revenue_total(revenue_rows))
+    return {"success": True, "generated_at": generated.isoformat(), "cash_flow":cash_flow, "sales_revenue":revenue, "from": start, "to": end, "timezone": "Africa/Lagos", "summary": totals(rows), "outcome_labels": OUTCOMES, "plans": [{"plan": name, **totals(group)} for name, group in sorted(plans.items())], "rows": sorted(rows, key=lambda r: (r["sale_date"], r["purchase_id"]), reverse=True), "undated_sales_excluded": undated, "unlinked_paid_records": unlinked_paid, "definition": "Still in Phase 1 / Still Funded count purchases with a recorded open account in that stage now, including payout holds. Archived, closed, breached, passed evaluation and already-paid accounts are excluded; conflicting open stages require review. Approved original purchases by transaction date. Milestones cover their linked account history up to now; passed means at least one evaluation phase passed. Phase 1 and Phase 2 breach counts are distinct purchases with any recorded breach in the named evaluation stage; repeat accounts count once per stage, funded breaches are excluded, and stage totals may overlap. Counts overlap: a funded trader can receive payouts and later breach. Collected payouts are records marked paid, linked by exact account and owner; pending/approved requests are excluded. Amounts cover payments up to now for the selected sales cohort, not payments made only within the sale dates. Resets are excluded from original-purchase outcomes; sales_revenue includes approved original purchases and paid reset transactions separately and combined. cash_flow separately reports actual paid records by paid_at in Africa/Lagos, independent of the original purchase date; test/excluded records are omitted."}

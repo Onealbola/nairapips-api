@@ -2,7 +2,7 @@
 (function(){
 'use strict';
 if(typeof npSalesScopedReportV224!=='function'||window.NP_SALES_FINANCE_RELEASE)return;
-window.NP_SALES_FINANCE_RELEASE='2026-12-03-yesterday';
+window.NP_SALES_FINANCE_RELEASE='2026-12-29-reset-inclusive-sales';
 const key=()=>typeof SESSION==='undefined'?'':String(SESSION.token||'')+'|'+String(SESSION.admin?.id||'');
 const esc=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 let latest=null,frame=0,opened=null;
@@ -16,7 +16,7 @@ const original=npSalesScopedReportV224;
 window.npSalesScopedReportV224=function(response,...args){
  const report=original.call(this,response,...args);let error='';
  try{if(!response.cash_flow)throw Error('Cash payout totals are unavailable. Refresh after the update.');for(const part of ['today','period','all_time'])verify(response.cash_flow[part]);if(response.cash_flow.period.from!==response.from||response.cash_flow.period.to!==response.to)throw Error('Cash payout date range could not be verified.')}catch(e){error=e.message}
- latest={cash:response.cash_flow,error,stamp:response.generated_at,identity:key()};return report;
+ latest={revenue:response.sales_revenue,cash:response.cash_flow,error,stamp:response.generated_at,identity:key()};return report;
 };
 function fillDetails(section,scope,scroll=false){
  const group=latest.cash[scope],details=section.querySelector('[data-cash-details]');opened=scope;
@@ -45,11 +45,32 @@ function dateShortcuts(){
   loadSalesOutcomes();
  };
 }
+function renderRevenue(box){
+ const data=latest.revenue;if(!data)return;
+ const old=box.querySelector('#np-sales-revenue');if(old?.dataset.stamp===latest.stamp)return;
+ const section=document.createElement('section');section.id='np-sales-revenue';section.dataset.stamp=latest.stamp;section.className='card mb-4';
+ const amount=g=>g.amount==null?'Unavailable':money(g.amount);
+ const labels={new_purchases:'NEW PURCHASES',resets:'PAID RESETS',total:'TOTAL SALES'};
+ section.innerHTML='<h2 style="font-size:21px;color:#f8fafc">Sales revenue · purchases and resets</h2><p style="color:#cbd5e1">Approved recorded fees in the selected dates. Reset payments count towards revenue, not new account outcomes.</p><div class="grid md:grid-cols-3 gap-3">'+Object.entries(labels).map(([scope,label])=>'<button type="button" class="card" data-revenue-scope="'+scope+'" style="text-align:left;color:#f8fafc"><b>'+label+'</b><strong style="display:block;font-size:28px;color:#ffda5c">'+esc(amount(data[scope]))+'</strong><span>'+data[scope].count+' transactions</span><div>View matching payments →</div></button>').join('')+'</div><div data-revenue-details hidden></div>';
+ const show=scope=>{
+  const details=section.querySelector('[data-revenue-details]');details.hidden=false;
+  details.innerHTML='<h3 style="margin-top:16px">'+labels[scope]+' · '+data[scope].count+' transactions</h3><div style="overflow:auto"><table><thead><tr><th>Trader</th><th>Type</th><th>Plan</th><th>Sale date</th><th>Recorded fee</th><th>Reference</th></tr></thead><tbody>'+data[scope].records.map(r=>'<tr><td>'+esc(r.trader_name||r.trader_id)+'</td><td>'+esc(r.kind==='reset'?'Reset':'New purchase')+'</td><td>'+esc(r.plan)+'</td><td>'+esc(r.sale_date)+'</td><td>'+esc(r.amount==null?'Unavailable':money(r.amount))+'</td><td>'+esc(r.id)+'</td></tr>').join('')+'</tbody></table></div>';
+ };
+ section.querySelectorAll('[data-revenue-scope]').forEach(button=>button.onclick=()=>show(button.dataset.revenueScope));
+ old?.remove();box.prepend(section);
+ const card=box.querySelector('[data-sales-metric="sales_amount"],[data-revenue-summary]');
+ if(card){
+  card.removeAttribute('data-sales-metric');card.dataset.revenueSummary='total';
+  const parts=card.children;if(parts[0])parts[0].textContent='TOTAL SALES';if(parts[1])parts[1].textContent=amount(data.total);if(parts[2])parts[2].textContent=data.total.count+' transactions · new purchases + paid resets';if(parts[3])parts[3].textContent='View matching transactions →';
+  card.onclick=event=>{event.stopPropagation();show('total');section.scrollIntoView({behavior:'smooth',block:'start'})};
+ }
+}
 function render(){
  frame=0;dateShortcuts();const box=document.getElementById('np-sales-result');if(!box||!box.querySelector('[data-sales-metric]'))return;
  if(!latest||latest.identity!==key()){box.querySelector('#np-sales-cash-flow')?.remove();return}
  if(box.dataset.completeAt!==latest.stamp)return;
  const clarify=(metric,label,note)=>{const button=box.querySelector('[data-sales-metric="'+metric+'"]');if(!button)return;const parts=button.children;if(parts[0]&&parts[0].textContent!==label)parts[0].textContent=label;if(parts[2]&&parts[2].textContent!==note)parts[2].textContent=note};
+ renderRevenue(box);
  // One payout total only: actual payments within the selected payment dates.
  box.querySelector('[data-sales-metric="payout_amount"]')?.remove();
  clarify('collected_payout','PURCHASES THAT RECEIVED PAYOUT','Selected purchases with at least one paid payout');
@@ -61,7 +82,7 @@ function render(){
  section.style.color='#f8fafc';
  section.innerHTML='<h2 style="font-size:21px;font-weight:800;color:#f8fafc">Payout report</h2><p style="color:#cbd5e1">Total paid: '+esc(periodLabel)+'. Includes every completed payout in these dates, regardless of when the account was purchased.</p><div class="grid md:grid-cols-2 gap-3" style="margin:14px 0">'+card('period','TOTAL PAYOUT · '+esc(periodLabel),c.period,'Completed payments in the report period')+card('today','PAID TODAY · '+esc(dateLabel(c.today.day)),c.today,'Nigerian business day')+'</div>'+(c.undated_paid_records?'<p>'+c.undated_paid_records+' paid records have no valid payment date and cannot be assigned to a day.</p>':'')+'<div id="np-sales-cash-details" data-cash-details hidden aria-live="polite"></div>';
  box.querySelector('[data-cash-summary]')?.remove();
- const salesCard=box.querySelector('[data-sales-metric="sales_amount"]');
+ const salesCard=box.querySelector('[data-sales-metric="sales_amount"],[data-revenue-summary]');
  if(salesCard){salesCard.insertAdjacentHTML('afterend',card('period','TOTAL PAYOUT',c.period,esc(periodLabel)+' · all purchases').replace('data-cash-scope="period"','data-cash-summary="period"'));salesCard.nextElementSibling.onclick=()=>fillDetails(section,'period',true);}
  old?.remove();box.prepend(section);section.insertAdjacentHTML('afterend','<h2 data-purchase-outcomes-title style="font-size:21px;color:#f8fafc;margin:20px 0 12px">Account outcomes · purchases sold in the selected dates</h2>');box.querySelectorAll('[data-purchase-outcomes-title]').forEach((title,i)=>{if(i)title.remove()});section.querySelectorAll('[data-cash-scope]').forEach(button=>button.onclick=()=>fillDetails(section,button.dataset.cashScope,true));if(opened)fillDetails(section,opened);
 }
