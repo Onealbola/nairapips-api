@@ -11,7 +11,7 @@ const {chromium}=require('playwright'),fs=require('fs'),assert=require('assert')
   await page.addScriptTag({content:fs.readFileSync('website-downloads/trader-policy-rules.js','utf8')});
   await page.evaluate(()=>renderApp());
   assert.equal(await page.locator('#profile-trading-rules [data-policy-version]').count(),1);
-  assert((await page.locator('#profile-trading-rules').innerText()).includes('No minimum interval'));
+  assert((await page.locator('#profile-trading-rules').textContent()).includes('No waiting time between trades'));
   assert(!(await page.locator('#profile-trading-rules').innerText()).includes('Maximum Profit Cycle — 15%'));
   assert(await page.locator('#profile-current-password').count(),'Keep existing profile security controls');
   const count=await page.evaluate(()=>moduleReads);
@@ -19,7 +19,7 @@ const {chromium}=require('playwright'),fs=require('fs'),assert=require('assert')
   await page.getByRole('button',{name:'Policy & Rules',exact:true}).click();
   await page.waitForSelector('main[data-module="policyRules"]');
   const text=await page.locator('main').innerText();
-  for(const phrase of ['manual trading only','No minimum interval','Manually closing trades','take-profit','review','29 December 2026','Synthetic & Crypto'])assert(text.toLowerCase().includes(phrase.toLowerCase()),'Missing '+phrase);
+  for(const phrase of ['Make your own trading decisions','No waiting time between trades','Closing trades by hand','take-profit','review','29 December 2026','Synthetic & Crypto'])assert(text.toLowerCase().includes(phrase.toLowerCase()),'Missing '+phrase);
   assert.equal(await page.evaluate(()=>moduleReads),count,'Opening policy must not load trading/account APIs');
   assert.equal(await page.locator('[data-policy-version]').count(),1);
   assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'Overflow '+width);
