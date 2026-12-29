@@ -10,23 +10,23 @@ const {chromium}=require('playwright'),fs=require('fs'),assert=require('assert')
   await page.evaluate(()=>{SESSION.trader={id:'policy-fixture',name:'Test Trader'};SESSION.data={trader:SESSION.trader};SESSION.currentTab='profile';SESSION.allAccounts=[];startPolling=()=>{};window.moduleReads=0;loadTraderModuleData=async()=>{moduleReads++};});
   await page.addScriptTag({content:fs.readFileSync('website-downloads/trader-policy-rules.js','utf8')});
   await page.evaluate(()=>renderApp());
-  assert.equal(await page.locator('#profile-trading-rules [data-policy-version]').count(),1);
-  assert((await page.locator('#profile-trading-rules').textContent()).includes('No waiting time between trades'));
-  assert(!(await page.locator('#profile-trading-rules').innerText()).includes('Maximum Profit Cycle — 15%'));
+  assert.equal(await page.locator('#profile-trading-rules').count(),0,'Rules no longer belong in Profile Settings');
+  assert.equal(await page.locator('.np-policy').count(),0);
+  assert(!(await page.locator('main').innerText()).includes('Profile Settings / Trading Rules'));
   assert(await page.locator('#profile-current-password').count(),'Keep existing profile security controls');
   const count=await page.evaluate(()=>moduleReads);
   if(width<900){await page.getByRole('button',{name:'More',exact:true}).click();}
-  await page.getByRole('button',{name:'Policy & Rules',exact:true}).click();
+  await page.getByRole('button',{name:'Policy & Trading Rules',exact:true}).click();
   await page.waitForSelector('main[data-module="policyRules"]');
   const text=await page.locator('main').innerText();
-  for(const phrase of ['Make your own trading decisions','No waiting time between trades','Closing trades by hand','take-profit','review','29 December 2026','Synthetic & Crypto'])assert(text.toLowerCase().includes(phrase.toLowerCase()),'Missing '+phrase);
+  for(const phrase of ['Make your own trading decisions','No waiting time between trades','Closing trades by hand','take-profit','review','29 December 2026','Synthetic & Crypto','By purchasing a NairaPips account, you accept','Read them before you pay'])assert(text.toLowerCase().includes(phrase.toLowerCase()),'Missing '+phrase);
   assert.equal(await page.evaluate(()=>moduleReads),count,'Opening policy must not load trading/account APIs');
   assert.equal(await page.locator('[data-policy-version]').count(),1);
   assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'Overflow '+width);
   assert.equal(await page.locator('main input[type=checkbox]').count(),0,'No false acceptance control');
   await page.evaluate(()=>setTab('profile'));
-  assert.equal(await page.locator('#profile-trading-rules [data-policy-version]').count(),1,'No duplicate sections after navigation');
+  assert.equal(await page.locator('#profile-trading-rules').count(),0,'Rules stay out of profile after navigation');
   await page.close();
  }
- console.log('PASS: profile policy + dedicated menu module, mobile navigation, no duplicate content, no trading reads or fake acceptance, original profile controls preserved.');
+ console.log('PASS: standalone policy module, purchase acceptance wording and rules removed from profile, mobile navigation, no duplicate content, no trading reads or fake acceptance, original profile controls preserved.');
 }finally{await browser.close()}})().catch(e=>{console.error(e);process.exit(1)});

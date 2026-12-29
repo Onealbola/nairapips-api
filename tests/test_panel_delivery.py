@@ -10,8 +10,8 @@ class PanelDeliveryTests(unittest.TestCase):
         self.assertIn('no-store',response.headers['Cache-Control'])
         self.assertIn(b'payout-interaction-20261216-v1',response.data)
         self.assertIn(b'mobile-navigation-20261222',response.data)
-        self.assertIn(b'NP-MANUAL-2026-12-29-v2',response.data)
-        self.assertIn(b'Policy &amp; Rules',response.data)
+        self.assertIn(b'NP-MANUAL-2026-12-29-v3',response.data)
+        self.assertIn(b'Policy &amp; Trading Rules',response.data)
         self.assertGreater(response.data.index(b'payout-interaction-20261216-v1'),response.data.index(b'Payout targets apply'))
 
     def test_existing_admin_remote_loader_delivers_purchase_layout(self):

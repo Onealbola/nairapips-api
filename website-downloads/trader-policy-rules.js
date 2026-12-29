@@ -2,13 +2,14 @@
 (function(){
 'use strict';
 if(window.NP_POLICY_RULES_RELEASE||typeof renderProfile!=='function')return;
-window.NP_POLICY_RULES_RELEASE='NP-MANUAL-2026-12-29-v2';
+window.NP_POLICY_RULES_RELEASE='NP-MANUAL-2026-12-29-v3';
 const profileCore=renderProfile,mainCore=renderMain,sidebarCore=renderSidebar,navigate=setTab;
 const style=document.createElement('style');
-style.textContent='.np-policy{max-width:1000px;min-width:0;color:#eee;line-height:1.7;overflow-wrap:anywhere}.np-policy h2{font-size:23px;line-height:1.3;color:#ffdc72;margin:8px 0 14px}.np-policy h3{font-size:17px;line-height:1.4;margin:22px 0 7px;color:#fff}.np-policy p{margin:8px 0 12px}.np-policy ul{padding-left:22px;list-style:disc}.np-policy-version{font-size:12px;color:#c9c4b5}.np-policy-lead{border-left:3px solid #ffdc72;padding:12px 16px;background:#ffdc720b;font-weight:750}.module-policyRules{min-width:0}.module-policyRules>.card{max-width:1000px}.np-policy-foot{border-top:1px solid #ffffff24;padding-top:15px;margin-top:24px;font-size:13px;color:#c9c4b5}@media(max-width:600px){.np-policy h2{font-size:21px}.np-policy{font-size:14px}.module-policyRules .card{padding:16px!important}}';
+style.textContent='.sidebar .np-policy-nav{border:1px solid #d4af37!important;border-left:4px solid #ffdc72!important;background:#d4af3715!important;color:#ffe18a!important;font-weight:850!important;white-space:normal!important;line-height:1.4!important;margin:8px 0 14px!important}.np-policy-acceptance{padding:14px 16px;border:1px solid #d4af37;border-radius:12px;background:#d4af3710;margin:14px 0 20px}.np-policy-acceptance strong{display:block;color:#ffdc72;margin-bottom:5px}.np-policy{max-width:1000px;min-width:0;color:#eee;line-height:1.7;overflow-wrap:anywhere}.np-policy h2{font-size:23px;line-height:1.3;color:#ffdc72;margin:8px 0 14px}.np-policy h3{font-size:17px;line-height:1.4;margin:22px 0 7px;color:#fff}.np-policy p{margin:8px 0 12px}.np-policy ul{padding-left:22px;list-style:disc}.np-policy-version{font-size:12px;color:#c9c4b5}.np-policy-lead{border-left:3px solid #ffdc72;padding:12px 16px;background:#ffdc720b;font-weight:750}.module-policyRules{min-width:0}.module-policyRules>.card{max-width:1000px}.np-policy-foot{border-top:1px solid #ffffff24;padding-top:15px;margin-top:24px;font-size:13px;color:#c9c4b5}@media(max-width:600px){.np-policy h2{font-size:21px}.np-policy{font-size:14px}.module-policyRules .card{padding:16px!important}}';
 document.head.append(style);
-function policy(){return `<section class="np-policy" aria-labelledby="np-manual-policy-title" data-policy-version="NP-MANUAL-2026-12-29-v2">
-<p class="np-policy-version">Version NP-MANUAL-2026-12-29-v2 · Published 29 December 2026 · Plain-English wording</p>
+function policy(){return `<section class="np-policy" aria-labelledby="np-manual-policy-title" data-policy-version="NP-MANUAL-2026-12-29-v3">
+<p class="np-policy-version">Version NP-MANUAL-2026-12-29-v3 · Published 29 December 2026 · Plain-English wording</p>
+<div class="np-policy-acceptance" role="note"><strong>Buying an account means you accept the rules</strong>By purchasing a NairaPips account, you accept the Terms and Conditions and Policy &amp; Trading Rules that apply to that purchase. Read them before you pay.</div>
 <h2 id="np-manual-policy-title">Trade by Hand. No Trading Bots or Coordinated Trading.</h2>
 <p class="np-policy-lead">Make your own trading decisions. Place and manage your trades yourself. Do not use software or coordinated trading to rush through our challenges.</p>
 <h3>1. No software that trades for you</h3>
@@ -49,17 +50,21 @@ function profileDocument(){
  }
  return doc;
 }
-window.renderProfile=function(){return profileDocument().innerHTML};
+window.renderProfile=function(){
+ const doc=document.createElement('template');doc.innerHTML=profileCore();
+ doc.content.querySelector('#profile-trading-rules')?.remove();
+ return doc.innerHTML.replaceAll('Profile Settings / Trading Rules','Profile Settings').replaceAll('Your account information and trading rules','Your account information, password and notification settings');
+};
 window.renderSidebar=function(...args){
- const html=sidebarCore.apply(this,args);
- const button='<button type="button" class="nav-item '+(SESSION.currentTab==='policyRules'?'active':'')+'" onclick="setTab(\'policyRules\')"><span class="nav-icon" aria-hidden="true">▤</span>Policy &amp; Rules</button>';
+ const html=sidebarCore.apply(this,args).replaceAll('Profile Settings / Trading Rules','Profile Settings');
+ const button='<button type="button" aria-label="Policy &amp; Trading Rules" class="nav-item np-policy-nav '+(SESSION.currentTab==='policyRules'?'active':'')+'" onclick="setTab(\'policyRules\')"><span class="nav-icon" aria-hidden="true">▤</span>Policy &amp; Trading Rules</button>';
  return html.replace(/(<nav\b[^>]*>)/,(_match,opening)=>opening+button);
 };
 window.renderMain=function(...args){
  if(SESSION.currentTab!=='policyRules')return mainCore.apply(this,args);
  const doc=profileDocument(),rules=doc.content.querySelector('#profile-trading-rules');
  if(rules){const heading=rules.querySelector('.card-title');if(heading)heading.textContent='Trading Rules';}
- return '<main class="main module-policyRules" data-module="policyRules"><div class="topbar"><div class="topbar-greeting"><h1>Policy &amp; Rules</h1><div class="sub">Simple rules for how you may trade and move to the next stage.</div></div></div>'+(rules?rules.outerHTML:policy())+'</main>';
+ return '<main class="main module-policyRules" data-module="policyRules"><div class="topbar"><div class="topbar-greeting"><h1>Policy &amp; Trading Rules</h1><div class="sub">Simple rules for how you may trade and move to the next stage.</div></div></div>'+(rules?rules.outerHTML:policy())+'</main>';
 };
 window.setTab=function(name,...args){
  if(name!=='policyRules')return navigate.call(this,name,...args);
