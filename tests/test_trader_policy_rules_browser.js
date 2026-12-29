@@ -8,12 +8,16 @@ const {chromium}=require('playwright'),fs=require('fs'),assert=require('assert')
   });
   await page.goto('https://policy.fixture.invalid/',{waitUntil:'domcontentloaded'});
   await page.evaluate(()=>{SESSION.trader={id:'policy-fixture',name:'Test Trader'};SESSION.data={trader:SESSION.trader};SESSION.currentTab='profile';SESSION.allAccounts=[];startPolling=()=>{};window.moduleReads=0;loadTraderModuleData=async()=>{moduleReads++};});
-  await page.addScriptTag({content:fs.readFileSync('website-downloads/trader-policy-rules.js','utf8')});
   await page.evaluate(()=>renderApp());
+  await page.addScriptTag({content:fs.readFileSync('website-downloads/trader-policy-rules.js','utf8')});
+  await page.waitForFunction(()=>document.querySelector('.np-policy-nav')&&!document.getElementById('profile-trading-rules'));
   assert.equal(await page.locator('#profile-trading-rules').count(),0,'Rules no longer belong in Profile Settings');
   assert.equal(await page.locator('.np-policy').count(),0);
   assert(!(await page.locator('main').innerText()).includes('Profile Settings / Trading Rules'));
   assert(await page.locator('#profile-current-password').count(),'Keep existing profile security controls');
+  await page.evaluate(()=>setTab('dashboard'));
+  await page.waitForSelector('[data-policy-home]');
+  assert(await page.getByRole('button',{name:'Open Policy & Trading Rules',exact:true}).isVisible());
   const count=await page.evaluate(()=>moduleReads);
   if(width<900){await page.getByRole('button',{name:'More',exact:true}).click();}
   await page.getByRole('button',{name:'Policy & Trading Rules',exact:true}).click();
@@ -24,7 +28,9 @@ const {chromium}=require('playwright'),fs=require('fs'),assert=require('assert')
   assert.equal(await page.locator('[data-policy-version]').count(),1);
   assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'Overflow '+width);
   assert.equal(await page.locator('main input[type=checkbox]').count(),0,'No false acceptance control');
+  assert(page.url().endsWith('#policy-rules'));
   await page.evaluate(()=>setTab('profile'));
+  assert(!page.url().endsWith('#policy-rules'));
   assert.equal(await page.locator('#profile-trading-rules').count(),0,'Rules stay out of profile after navigation');
   await page.close();
  }
