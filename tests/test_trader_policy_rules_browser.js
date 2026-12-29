@@ -16,11 +16,11 @@ const {chromium}=require('playwright'),fs=require('fs'),assert=require('assert')
   assert(!(await page.locator('main').innerText()).includes('Profile Settings / Trading Rules'));
   assert(await page.locator('#profile-current-password').count(),'Keep existing profile security controls');
   await page.evaluate(()=>setTab('dashboard'));
-  await page.waitForSelector('[data-policy-home]');
-  assert(await page.getByRole('button',{name:'Open Policy & Trading Rules',exact:true}).isVisible());
+  assert.equal(await page.locator('[data-policy-home]').count(),0,'No policy banner on dashboard home');
+  assert.equal(await page.locator('.np-policy-nav').evaluate(node=>node.previousElementSibling.textContent.trim()),'Updates');
   const count=await page.evaluate(()=>moduleReads);
   if(width<900){await page.getByRole('button',{name:'More',exact:true}).click();}
-  await page.getByRole('button',{name:'Policy & Trading Rules',exact:true}).click();
+  await page.getByRole('button',{name:'Policy & Trading Terms',exact:true}).click();
   await page.waitForSelector('main[data-module="policyRules"]');
   const text=await page.locator('main').innerText();
   for(const phrase of ['Make your own trading decisions','No waiting time between trades','Closing trades by hand','take-profit','review','29 December 2026','Synthetic & Crypto','By purchasing a NairaPips account, you accept','Read them before you pay'])assert(text.toLowerCase().includes(phrase.toLowerCase()),'Missing '+phrase);
